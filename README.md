@@ -10,35 +10,6 @@ Aplikasi Windows untuk mengontrol **backlight keyboard bawaan laptop ADVAN 1701 
 
 ---
 
-## Cerita di balik LED Beat
-
-Semua berawal dari satu tombol kecil di keyboard: **Fn+F9**. Tombol itu mengatur backlight putih keyboard ADVAN Work Plus 1701 dalam tiga level bawaan (mati / redup / terang). Pertanyaannya sederhana: *bisakah lampu ini dibuat menyala redup-terang dengan halus mengikuti lagu?*
-
-Jalan untuk menjawabnya ternyata cukup panjang, dan hampir semuanya harus dicari sendiri karena tidak ada dokumentasi publik untuk board ini:
-
-1. **Membedah ACPI & DSDT.** Dump tabel ACPI lewat PowerShell, dekompilasi DSDT dengan `iasl`, dan menemukan field `KBLT` di OperationRegion `ERAX` (`0xFE0B0400`) yang dipakai tombol Fn+F9 untuk mencatat level backlight.
-2. **Menemukan pengendali sebenarnya.** Ternyata menulis `KBLT` di EC RAM (`0x0409`) tidak mengubah LED fisik sama sekali — itu hanya mirror status. Dari DSDT, datasheet IT5570, dan modul komunitas Clevo/IT5570, diketahui bahwa LED keyboard digerakkan oleh **PWM hardware channel 1** di register `DCR1` (`0x1803`), dengan syarat pin GPA1 dimultiplex ke fungsi PWM1 lewat `GPCRA1` (`0x1611`) dan clock PWM aktif di `ZTIER` (`0x1823`).
-3. **Mendapat akses ke Super I/O EC.** EC ITE diakses lewat port indirect `0x4E/0x4F` (dan `0x2E/0x2F`). Supaya aman dan tidak perlu driver kernel buatan sendiri, dipakai modul **`LpcIO.bin` milik PawnIO** (signed, open source) lewat `PawnIOLib.dll` yang sudah terpasang di laptop.
-4. **Verifikasi di perangkat.** Setelah probe membaca chip ID `0x55 0x70` (ITE IT5570 rev `0x02`) dan menemukan `GPCRA1=0x40` saat LED mati, menulis `GPCRA1=0x00` + `DCR1=0xB8` langsung menyalakan LED; `DCR1=0x5C` meredupkannya, `DCR1=0x00` mematikannya. PWM hardware-nya kontinu `0x00–0xB8`, jadi terang lampu bisa diatur jauh lebih halus daripada tiga level bawaan.
-5. **Membangun aplikasi pertama.** Dibuat aplikasi C# WinForms .NET 7 `LedBeat` dengan kontrol EC via PawnIO, tangkapan audio WASAPI loopback/mikrofon, dan tiga mode: Kedip saat Beat, Pulsa Bass, serta Manual dengan slider.
-6. **Iterasi dari feedback.** Versi pertama kedipannya terasa kasar dan meleset dari beat. Audio capture diganti ke buffer **20 ms**, detektor beat ditulis ulang memakai **FFT spectral flux** di band 35–170 Hz dengan hop ~5 ms, lalu kedipan diberi **fade out** (kurva smoothstep) supaya tidak lagi on/off kaku. Mode Pulsa Bass memakai envelope follower fast-attack / slow-release.
-7. **Penyempurnaan UI & preset.** Tampilan dirombak menjadi tema navy–gold dengan kartu kaca, ikon vektor, slider dan dropdown custom, font **Segoe UI Variable**, visualizer bertingkat, plus fitur **Simpan / Hapus Preset** dan penyimpanan otomatis pengaturan terakhir di `%APPDATA%\LedBeat\settings.json`. Nama kreator ditampilkan di footer aplikasi.
-8. **QA & rilis.** Semua pengujian dijalankan sebelum rilis: unit test detektor beat dengan sinyal sintetis, uji tangkapan audio loopback low-latency, uji interaksi slider + autosave preset, uji hardware `--diag` dan `--test-blink` di EC asli, serta uji tampilan UI. Setelah itu source dan build `LedBeat.exe` dirilis di GitHub.
-
-### Angka pengerjaan (snapshot 29 Des 2026, 16:53 WITA)
-
-| Metrik | Nilai |
-|---|---|
-| Mulai – snapshot | 29 Des 2026 15:37 WITA → 16:53 WITA (**± 1 jam 16 menit**) |
-| Model | DeepSeek V4.1 Flash 1214 ADS (reasoning max) via Capy, 221 turn + 1 turn tambahan model `openai/gpt-5.6-luna` |
-| Total token | **44.920.594 token** (222 turn) |
-| Rincian token | `uncached_input` 633.843 · `cache_read` 43.965.440 · `output` 321.311 · `reasoning` 167.764 |
-| Biaya tercatat | **$0,00** (rute `no_charge` di lingkungan Capy saat pengerjaan) |
-
-Angka di atas diambil langsung dari metadata usage thread Capy saat rilis disusun; nilai akhir bisa sedikit bertambah setelah rilis dibuat.
-
----
-
 ## Fitur
 
 - **Sumber audio fleksibel** — WASAPI loopback (menangkap suara sistem dari Spotify/YouTube/browser/player apa pun) atau mikrofon, buffer **20 ms** agar respons cepat.
