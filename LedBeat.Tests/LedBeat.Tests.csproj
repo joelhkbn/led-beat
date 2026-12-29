@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net7.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\LedBeat\Audio\BeatDetector.cs" Link="BeatDetector.cs" />
+    <Compile Include="..\LedBeat\Audio\BeatSelfTest.cs" Link="BeatSelfTest.cs" />
+  </ItemGroup>
+</Project>

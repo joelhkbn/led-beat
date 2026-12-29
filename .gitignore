@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+dist_*/
+*.user
+*.suo
+.vs/
+cli_*.txt
+selftest_out.txt
+*.tmp

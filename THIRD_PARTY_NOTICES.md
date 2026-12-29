@@ -1,0 +1,27 @@
+# Third-Party Notices
+
+LED Beat memanfaatkan komponen pihak ketiga berikut:
+
+## LpcIO.bin (PawnIO.Modules)
+
+- **Sumber:** https://github.com/namazso/PawnIO.Modules (rilis v0.2.12)
+- **Lisensi:** GNU Lesser General Public License v2.1 (LGPL-2.1)
+- **Penggunaan:** modul signed PawnIO yang disematkan (embedded) tanpa modifikasi di dalam `LedBeat.exe` sebagai resource `LedBeat.LpcIO.bin`, dipakai untuk mengakses Super I/O indirect port EC ITE.
+- **Kode sumber modul:** tersedia di repositori PawnIO.Modules di atas.
+
+## NAudio 2.2.1
+
+- **Sumber:** https://github.com/naudio/NAudio
+- **Lisensi:** MIT License — Copyright (c) Mark Heath
+- **Penggunaan:** tangkapan audio WASAPI loopback / mikrofon (`NAudio` NuGet package).
+
+## PawnIO
+
+- **Sumber:** https://pawnio.eu
+- **Penggunaan:** driver/loader eksternal yang harus terpasang di sistem pengguna (`PawnIOLib.dll` di `C:\Program Files\PawnIO\`). Tidak didistribusikan ulang di repositori ini maupun di dalam `LedBeat.exe`.
+
+## .NET 7 Runtime
+
+- **Sumber:** https://dotnet.microsoft.com
+- **Lisensi:** MIT License
+- **Penggunaan:** runtime .NET 7 (framework-dependent single-file build; runtime tidak dibundel ke dalam `LedBeat.exe`).
