@@ -243,7 +243,10 @@ public sealed class ThemedComboBox : Control
         menu.Closed += (_, _) =>
         {
             Invalidate();
-            menu.Dispose();
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try { BeginInvoke(new Action(() => menu.Dispose())); } catch { }
+            }
         };
         menu.Show(this, new Point(0, Height + 4));
     }
