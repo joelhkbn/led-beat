@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.ServiceProcess;
 using LedBeat.Audio;
 using LedBeat.Ec;
 
@@ -14,29 +15,71 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        string cmd = args.Length > 0 ? args[0].Trim().ToLowerInvariant() : "";
+
+        if (cmd == "--service")
+        {
+            ServiceBase.Run(new LedBeatEcService());
+            return 0;
+        }
+
+        if (cmd == "--service-console")
+        {
+            return RunServiceConsole();
+        }
+
+        if (cmd == "--install-service")
+        {
+            if (!IsAdmin())
+            {
+                RelaunchElevated(args);
+                return 0;
+            }
+            try
+            {
+                ServiceInstaller.Install();
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                LogInstallError(ex);
+                return 1;
+            }
+        }
+
+        if (cmd == "--uninstall-service")
+        {
+            if (!IsAdmin())
+            {
+                RelaunchElevated(args);
+                return 0;
+            }
+            try
+            {
+                ServiceInstaller.Uninstall();
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                LogInstallError(ex);
+                return 1;
+            }
+        }
+
         bool preview = args.Any(a => string.Equals(a, "--preview", StringComparison.OrdinalIgnoreCase));
         if (args.Length > 0 && !preview)
         {
-            string cmd = args[0].Trim().ToLowerInvariant();
             if (cmd is "--selftest" or "--audio-test" or "--diag" or "--test-blink" or "--help" or "-h" or "/?")
             {
                 AttachConsole(-1);
-                if (cmd is "--diag" or "--test-blink" && !IsAdmin())
+                if (cmd is "--diag" or "--test-blink" && !IsAdmin() && !ServiceInstaller.IsServiceAvailable(400))
                 {
                     if (RelaunchElevated(args)) return 0;
-                    Console.WriteLine("Butuh hak Administrator. Jalankan dari terminal elevated.");
+                    Console.WriteLine("Butuh layanan LED Beat (--install-service) atau hak Administrator.");
                     return 5;
                 }
                 return RunCli(args);
             }
-        }
-
-        if (!preview && !IsAdmin())
-        {
-            if (RelaunchElevated(args)) return 0;
-            MessageBox.Show("LED Beat membutuhkan hak Administrator untuk mengakses EC.\nKlik kanan → Run as administrator.",
-                "LED Beat", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return 5;
         }
 
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -46,18 +89,35 @@ internal static class Program
         return 0;
     }
 
-    private static bool IsAdmin()
+    private static int RunServiceConsole()
+    {
+        AttachConsole(-1);
+        var host = new EcServiceHost();
+        host.Start();
+        Console.WriteLine("LED Beat EC service console berjalan. Tekan Ctrl+C untuk berhenti.");
+        var wait = new ManualResetEventSlim(false);
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            wait.Set();
+        };
+        wait.Wait();
+        host.Dispose();
+        return 0;
+    }
+
+    private static void LogInstallError(Exception ex)
     {
         try
         {
-            using var identity = WindowsIdentity.GetCurrent();
-            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            Directory.CreateDirectory(EcProtocol.DataDir);
+            File.AppendAllText(Path.Combine(EcProtocol.DataDir, "install.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex}{Environment.NewLine}");
         }
-        catch
-        {
-            return false;
-        }
+        catch { }
     }
+
+    private static bool IsAdmin() => ServiceInstaller.IsAdmin();
 
     private static bool RelaunchElevated(string[] args)
     {
@@ -92,19 +152,21 @@ internal static class Program
                 case "-h":
                 case "/?":
                     Console.WriteLine("LED Beat — kontrol lampu keyboard ADVAN Work Plus 1701 (ITE IT5570E)");
-                    Console.WriteLine("  LedBeat.exe                 Buka aplikasi GUI (UAC)");
-                    Console.WriteLine("  LedBeat.exe --diag          Tampilkan info EC dan register");
-                    Console.WriteLine("  LedBeat.exe --test-blink    Tes pola lampu (off/redup/terang/kedip) lalu pulihkan");
-                    Console.WriteLine("  LedBeat.exe --selftest      Tes algoritma deteksi beat dengan sinyal sintetis");
-                    Console.WriteLine("  LedBeat.exe --audio-test    Tes tangkap audio loopback low-latency 1,5 detik");
-                    Console.WriteLine("  LedBeat.exe --preview       Buka UI tanpa akses EC (pratinjau tampilan)");
+                    Console.WriteLine("  LedBeat.exe                      Buka aplikasi GUI");
+                    Console.WriteLine("  LedBeat.exe --install-service    Pasang layanan EC (butuh admin sekali, GUI jadi tanpa UAC)");
+                    Console.WriteLine("  LedBeat.exe --uninstall-service  Hapus layanan EC (butuh admin)");
+                    Console.WriteLine("  LedBeat.exe --diag               Tampilkan info EC dan register");
+                    Console.WriteLine("  LedBeat.exe --test-blink         Tes pola lampu (off/redup/terang/kedip) lalu pulihkan");
+                    Console.WriteLine("  LedBeat.exe --selftest           Tes algoritma deteksi beat dengan sinyal sintetis");
+                    Console.WriteLine("  LedBeat.exe --audio-test         Tes tangkap audio loopback low-latency 1,5 detik");
+                    Console.WriteLine("  LedBeat.exe --preview            Buka UI tanpa akses EC (pratinjau tampilan)");
                     return 0;
 
                 case "--diag":
                 {
-                    using var led = LedController.Open();
+                    using var led = EcClient.Open();
                     var s = led.ReadSnapshot();
-                    Console.WriteLine($"EC: {led.Info}");
+                    Console.WriteLine($"EC: {led.Info}" + (led.IsServiceBacked ? " [via layanan, tanpa UAC]" : ""));
                     Console.WriteLine($"KBLT(0x0409)   = 0x{s.Kblt:X2}");
                     Console.WriteLine($"GPCRA1(0x1611) = 0x{s.Gpcra1:X2} ({(s.PwmMuxActive ? "PWM1/AltFunc" : "GPIO/nonaktif")})");
                     Console.WriteLine($"DCR1(0x1803)   = 0x{s.Dcr1:X2} ({s.BrightnessPercent}% dari CTR0)");
@@ -115,8 +177,8 @@ internal static class Program
 
                 case "--test-blink":
                 {
-                    using var led = LedController.Open();
-                    Console.WriteLine($"EC: {led.Info}");
+                    using var led = EcClient.Open();
+                    Console.WriteLine($"EC: {led.Info}" + (led.IsServiceBacked ? " [via layanan, tanpa UAC]" : ""));
                     led.RunTestPattern(msg => Console.WriteLine(msg));
                     return 0;
                 }

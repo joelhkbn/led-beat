@@ -8,7 +8,7 @@ namespace LedBeat;
 
 public sealed class MainForm : Form
 {
-    private LedController _led;
+    private EcClient _led;
     private List<AudioDeviceItem> _devices = new();
     private AudioEngine _engine;
     private BeatDetector _detector;
@@ -52,6 +52,9 @@ public sealed class MainForm : Form
     private VizPanel _viz;
     private HintLabel _lblModeHint, _lblManualHint;
     private ToolTip _refreshTip;
+    private ToggleSwitch _chkAutostart;
+    private ThemedButton _btnGuide;
+    private bool _suppressAutostart;
 
     private readonly bool _preview;
 
@@ -84,6 +87,30 @@ public sealed class MainForm : Form
 
     private void BuildUi()
     {
+        _chkAutostart = new ToggleSwitch
+        {
+            Text = "Autostart",
+            Location = new Point(384, 17),
+            Size = new Size(130, 30)
+        };
+        _chkAutostart.CheckedChanged += ChkAutostart_CheckedChanged;
+        Controls.Add(_chkAutostart);
+
+        _btnGuide = new ThemedButton
+        {
+            Text = "Panduan",
+            Icon = IconType.Info,
+            Location = new Point(522, 16),
+            Size = new Size(114, 32),
+            Font = Theme.MakeSemibold(9f)
+        };
+        _btnGuide.Click += (_, _) =>
+        {
+            using var guide = new GuideForm();
+            guide.ShowDialog(this);
+        };
+        Controls.Add(_btnGuide);
+
         _lblEc = new StatusLine
         {
             Location = new Point(24, 86),
@@ -652,25 +679,67 @@ public sealed class MainForm : Form
     {
         RebuildBackground();
         _settings = AppSettings.Load();
+
+        _suppressAutostart = true;
+        try { _chkAutostart.Checked = AutostartManager.IsEnabled(); } catch { }
+        _suppressAutostart = false;
+
         if (_preview)
         {
             _led = null;
             _lblEc.Text = "EC terdeteksi: ITE IT5570 rev 0x02 (port 0x4E)  •  KBLT=0x00 GPCRA1=0x40 DCR1=0xB8 CTR0=0xB8";
             _lblEc.IsError = false;
         }
-        else try
+        else
         {
-            _led = LedController.Open();
-            var snap = _led.ReadSnapshot();
-            _lblEc.Text = $"EC terdeteksi: {_led.Info}  •  KBLT=0x{snap.Kblt:X2} GPCRA1=0x{snap.Gpcra1:X2} DCR1=0x{snap.Dcr1:X2} CTR0=0x{snap.Ctr0:X2}";
-            _lblEc.IsError = false;
-        }
-        catch (Exception ex)
-        {
-            _led = null;
-            _lblEc.Text = "EC tidak tersedia: " + ex.Message;
-            _lblEc.IsError = true;
-            _lblStatus.Text = "Jalankan sebagai Administrator dan pastikan PawnIO terpasang.";
+            try
+            {
+                _led = EcClient.Open();
+                ApplyEcConnected();
+            }
+            catch (Exception ex)
+            {
+                if (!ServiceInstaller.IsAdmin() && PawnIo.FindLibrary() != null)
+                {
+                    var ans = MessageBox.Show(this,
+                        "LED Beat butuh layanan kecil agar bisa mengontrol lampu keyboard tanpa meminta izin Administrator setiap kali dibuka.\n\nPasang layanan sekarang? (butuh izin Administrator sekali saja)",
+                        "LED Beat — Pasang Layanan", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (ans == DialogResult.Yes)
+                    {
+                        ShowStatus("Memasang layanan EC… setujui izin Administrator bila muncul.");
+                        bool ok = ServiceInstaller.InstallWithElevation(out int code);
+                        if (ok)
+                        {
+                            for (int i = 0; i < 20 && _led == null; i++)
+                            {
+                                if (EcClient.TryOpenService(out var svc))
+                                {
+                                    _led = svc;
+                                    ApplyEcConnected();
+                                    break;
+                                }
+                                Thread.Sleep(200);
+                            }
+                        }
+                        if (_led == null)
+                        {
+                            _lblEc.Text = $"EC tidak tersedia: gagal memasang layanan (kode {code}).";
+                            _lblEc.IsError = true;
+                            ShowStatus("Gagal memasang layanan. Cek C:\\ProgramData\\LedBeat\\install.log atau jalankan sebagai Administrator.");
+                        }
+                    }
+                }
+                if (_led == null)
+                {
+                    if (!_lblEc.IsError)
+                    {
+                        _lblEc.Text = "EC tidak tersedia: " + ex.Message;
+                        _lblEc.IsError = true;
+                    }
+                    if (_lblStatus.Text == "Siap." || string.IsNullOrEmpty(_lblStatus.Text))
+                        ShowStatus("Klik Panduan untuk melihat cara pakai. Pasang layanan EC agar LED Beat bisa dipakai tanpa UAC.");
+                }
+            }
         }
 
         LoadAudioDevices();
@@ -692,6 +761,33 @@ public sealed class MainForm : Form
         {
             if (_modeIndex == 2 && _led != null) ApplyManualFromSlider();
             ShowStatus("Siap. Pilih sumber audio lalu klik Mulai, atau gunakan slider Kontrol Manual.");
+        }
+    }
+
+    private void ApplyEcConnected()
+    {
+        var snap = _led.ReadSnapshot();
+        string via = _led.IsServiceBacked ? "  •  via layanan" : "";
+        _lblEc.Text = $"EC terdeteksi: {_led.Info}  •  KBLT=0x{snap.Kblt:X2} GPCRA1=0x{snap.Gpcra1:X2} DCR1=0x{snap.Dcr1:X2}{via}";
+        _lblEc.IsError = false;
+    }
+
+    private void ChkAutostart_CheckedChanged(object sender, EventArgs e)
+    {
+        if (_suppressAutostart) return;
+        try
+        {
+            AutostartManager.SetEnabled(_chkAutostart.Checked);
+            ShowStatus(_chkAutostart.Checked
+                ? "Autostart aktif — LED Beat akan terbuka otomatis saat Windows menyala."
+                : "Autostart dimatikan.");
+        }
+        catch (Exception ex)
+        {
+            ShowStatus("Gagal mengubah autostart: " + ex.Message);
+            _suppressAutostart = true;
+            try { _chkAutostart.Checked = AutostartManager.IsEnabled(); } catch { }
+            _suppressAutostart = false;
         }
     }
 

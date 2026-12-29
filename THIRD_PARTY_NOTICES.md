@@ -15,6 +15,18 @@ LED Beat memanfaatkan komponen pihak ketiga berikut:
 - **Lisensi:** MIT License — Copyright (c) Mark Heath
 - **Penggunaan:** tangkapan audio WASAPI loopback / mikrofon (`NAudio` NuGet package).
 
+## System.ServiceProcess.ServiceController 7.0.0
+
+- **Sumber:** https://www.nuget.org/packages/System.ServiceProcess.ServiceController
+- **Lisensi:** MIT License — .NET Foundation / dotnet/runtime
+- **Penggunaan:** mengelola dan memeriksa layanan Windows `LedBeatEcService` (install/start/stop/status).
+
+## System.IO.Pipes.AccessControl 5.0.0
+
+- **Sumber:** https://www.nuget.org/packages/System.IO.Pipes.AccessControl
+- **Lisensi:** MIT License — .NET Foundation / dotnet/runtime
+- **Penggunaan:** mengatur ACL named pipe `LedBeat.Ec.v1` agar pengguna non-admin bisa tersambung ke layanan EC dengan aman.
+
 ## PawnIO
 
 - **Sumber:** https://pawnio.eu
