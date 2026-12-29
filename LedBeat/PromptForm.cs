@@ -81,7 +81,7 @@ public sealed class PromptForm : Form
     public static string ShowDialog(IWin32Window owner, string title, string prompt, string initial)
     {
         using var form = new PromptForm(title, prompt, initial);
-        if (form.ShowDialog(owner) != DialogResult.OK) return null;
+        if (DialogHelper.ShowDialog(form, owner) != DialogResult.OK) return null;
         return string.IsNullOrWhiteSpace(form.Value) ? null : form.Value;
     }
 }

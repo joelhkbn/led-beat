@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using LedBeat.Audio;
 using LedBeat.Ec;
 using LedBeat.Ui;
@@ -59,9 +60,67 @@ public sealed class MainForm : Form
     private NotifyIcon _trayIcon;
     private ContextMenuStrip _trayMenu;
     private ToolStripMenuItem _trayCheckItem;
+    private ToolStripMenuItem _trayStartItem;
+    private ToolStripMenuItem _trayOptionsItem;
+    private readonly ToolStripMenuItem[] _trayModeItems = new ToolStripMenuItem[3];
     private bool _trayHintShown;
     private ThemedButton _btnUpdate;
     private ToolTip _updateTip;
+    private ThemedButton _btnOptions;
+    private ToolTip _optionsTip;
+    private IntPtr _displayNotifyHandle;
+    private bool _sessionNotifyRegistered;
+    private bool _blockLock;
+    private bool _blockDisplay;
+    private bool _blockSuspend;
+    private bool _powerPaused;
+    private bool _resumeAfterPowerPause;
+    private byte _pausedManualDuty;
+    private long _lastSoundMs;
+    private long _lastIdleCheckMs;
+    private bool _hotkeysRegistered;
+
+    private const int HotkeyToggle = 1;
+    private const int HotkeyModeBeat = 2;
+    private const int HotkeyModePulse = 3;
+    private const int HotkeyModeManual = 4;
+    private const int HotkeyToggleWindow = 5;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int RegisterWindowMessage(string lpString);
+    private static readonly int WmShowExistingInstance = RegisterWindowMessage("LedBeat.ShowExistingInstance");
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, ref Guid powerSettingGuid, uint flags);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterPowerSettingNotification(IntPtr handle);
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    private static extern bool WTSRegisterSessionNotification(IntPtr hWnd, uint flags);
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    private static extern bool WTSUnRegisterSessionNotification(IntPtr hWnd);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerBroadcastSetting
+    {
+        public Guid PowerSetting;
+        public uint DataLength;
+        public byte Data;
+    }
+
+    private static readonly Guid GuidConsoleDisplayState = new("6fe69556-704a-47a0-8f24-c28d936fda47");
     private UpdateInfo _availableUpdate;
     private bool _updateChecking;
     private bool _updating;
@@ -96,6 +155,7 @@ public sealed class MainForm : Form
         BuildUi();
         Load += MainForm_Load;
         FormClosing += MainForm_FormClosing;
+        Shown += MainForm_Shown;
         Resize += (_, _) =>
         {
             if (WindowState == FormWindowState.Minimized)
@@ -114,6 +174,18 @@ public sealed class MainForm : Form
         var openItem = new ToolStripMenuItem("Buka LED Beat");
         openItem.Font = new Font(openItem.Font, FontStyle.Bold);
         openItem.Click += (_, _) => RestoreFromTray();
+        _trayStartItem = new ToolStripMenuItem("Mulai");
+        _trayStartItem.Click += (_, _) => TrayToggleStart();
+        var modeMenu = new ToolStripMenuItem("Mode");
+        string[] modeNames = { "Kedip saat Beat", "Pulsa Bass", "Manual (Slider)" };
+        for (int i = 0; i < 3; i++)
+        {
+            int idx = i;
+            var item = new ToolStripMenuItem(modeNames[i]);
+            item.Click += (_, _) => SelectModeFromTray(idx);
+            _trayModeItems[i] = item;
+            modeMenu.DropDownItems.Add(item);
+        }
         var exitItem = new ToolStripMenuItem("Keluar");
         exitItem.Click += (_, _) => ExitFromTray();
         _trayCheckItem = new ToolStripMenuItem("Cek Update");
@@ -123,10 +195,21 @@ public sealed class MainForm : Form
             if (_availableUpdate != null) await ShowUpdateDialogAsync();
             else await CheckForUpdatesAsync(true);
         };
+        _trayOptionsItem = new ToolStripMenuItem("Opsi…");
+        _trayOptionsItem.Click += (_, _) =>
+        {
+            RestoreFromTray();
+            ShowOptionsDialog();
+        };
         _trayMenu.Items.Add(openItem);
+        _trayMenu.Items.Add(_trayStartItem);
+        _trayMenu.Items.Add(modeMenu);
+        _trayMenu.Items.Add(new ToolStripSeparator());
         _trayMenu.Items.Add(_trayCheckItem);
+        _trayMenu.Items.Add(_trayOptionsItem);
         _trayMenu.Items.Add(new ToolStripSeparator());
         _trayMenu.Items.Add(exitItem);
+        _trayMenu.Opening += (_, _) => UpdateTrayMenuState();
 
         Icon trayGlyph = SystemIcons.Application;
         try { trayGlyph = new Icon(appIcon, SystemInformation.SmallIconSize); } catch { }
@@ -153,8 +236,11 @@ public sealed class MainForm : Form
             _trayHintShown = true;
             try
             {
-                _trayIcon.ShowBalloonTip(2500, "LED Beat",
-                    "LED Beat tetap berjalan di tray. Klik ikonnya untuk membuka lagi.", ToolTipIcon.Info);
+                string how = _settings != null && _settings.GlobalHotkeys
+                    ? " Klik ikonnya atau tekan Ctrl+Alt+M untuk membuka jendela."
+                    : " Klik ikonnya untuk membuka jendela.";
+                _trayIcon.ShowBalloonTip(3000, "LED Beat",
+                    "LED Beat berjalan di tray." + how, ToolTipIcon.Info);
             }
             catch { }
         }
@@ -168,6 +254,23 @@ public sealed class MainForm : Form
         ShowInTaskbar = true;
         Activate();
         BringToFront();
+        try
+        {
+            IntPtr fg = GetForegroundWindow();
+            uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
+            uint curThread = GetCurrentThreadId();
+            bool attached = fgThread != 0 && fgThread != curThread &&
+                            AttachThreadInput(curThread, fgThread, true);
+            try
+            {
+                if (IsHandleCreated) SetForegroundWindow(Handle);
+            }
+            finally
+            {
+                if (attached) AttachThreadInput(curThread, fgThread, false);
+            }
+        }
+        catch { }
     }
 
     private void ExitFromTray()
@@ -176,13 +279,292 @@ public sealed class MainForm : Form
         Close();
     }
 
+    private void TrayToggleStart()
+    {
+        if (_running)
+        {
+            StopRunning();
+            return;
+        }
+        if (_led == null)
+        {
+            RestoreFromTray();
+            ShowStatus("EC tidak tersedia.");
+            return;
+        }
+        if (_modeIndex == 2)
+        {
+            RestoreFromTray();
+            ShowStatus("Mode Manual aktif — pilih mode Kedip/Pulsa dulu.");
+            return;
+        }
+        StartRunning();
+    }
+
+    private void SelectModeFromTray(int idx)
+    {
+        if (idx == _modeIndex || _busyTest) return;
+        if (_running) StopRunning();
+        _cmbMode.SelectedIndex = idx;
+    }
+
+    private void UpdateTrayMenuState()
+    {
+        string modeName = _modeIndex == 0 ? "Kedip" : _modeIndex == 1 ? "Pulsa" : "Manual";
+        string state = _running ? "Berjalan" : _powerPaused ? "Dijeda" : "Siap";
+        try { if (_trayIcon != null) _trayIcon.Text = $"LED Beat — {state} ({modeName})"; } catch { }
+        if (_trayStartItem != null)
+        {
+            _trayStartItem.Text = _running ? "Berhenti" : "Mulai";
+            _trayStartItem.Enabled = (_led != null || _preview) && (_running || _modeIndex != 2);
+        }
+        for (int i = 0; i < _trayModeItems.Length; i++)
+            if (_trayModeItems[i] != null) _trayModeItems[i].Checked = _modeIndex == i;
+    }
+
+    private void ShowOptionsDialog()
+    {
+        if (!Visible) RestoreFromTray();
+        using var dlg = new OptionsForm(_settings);
+        if (DialogHelper.ShowDialog(dlg, this) != DialogResult.OK) return;
+        _settings.StartMinimized = dlg.StartMinimized;
+        _settings.AutoStartOnLaunch = dlg.AutoStartOnLaunch;
+        _settings.PauseOnLock = dlg.PauseOnLock;
+        _settings.IdleOffMinutes = dlg.IdleOffMinutes;
+        _settings.GlobalHotkeys = dlg.GlobalHotkeys;
+        SaveSettingsNow();
+        ApplyHotkeys();
+        UpdatePowerPause();
+        ShowStatus("Opsi disimpan.");
+    }
+
+    private void ApplyHotkeys()
+    {
+        UnregisterHotkeys();
+        if (_settings != null && _settings.GlobalHotkeys) RegisterHotkeys();
+    }
+
+    private void RegisterHotkeys()
+    {
+        if (!IsHandleCreated) return;
+        const uint mods = 0x0001 | 0x0002 | 0x4000;
+        RegisterHotKey(Handle, HotkeyToggle, mods, (uint)Keys.L);
+        RegisterHotKey(Handle, HotkeyModeBeat, mods, (uint)Keys.D1);
+        RegisterHotKey(Handle, HotkeyModePulse, mods, (uint)Keys.D2);
+        RegisterHotKey(Handle, HotkeyModeManual, mods, (uint)Keys.D3);
+        RegisterHotKey(Handle, HotkeyToggleWindow, mods, (uint)Keys.M);
+        _hotkeysRegistered = true;
+    }
+
+    private void UnregisterHotkeys()
+    {
+        if (!_hotkeysRegistered || !IsHandleCreated) return;
+        try
+        {
+            UnregisterHotKey(Handle, HotkeyToggle);
+            UnregisterHotKey(Handle, HotkeyModeBeat);
+            UnregisterHotKey(Handle, HotkeyModePulse);
+            UnregisterHotKey(Handle, HotkeyModeManual);
+            UnregisterHotKey(Handle, HotkeyToggleWindow);
+        }
+        catch { }
+        _hotkeysRegistered = false;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (WmShowExistingInstance != 0 && m.Msg == WmShowExistingInstance)
+        {
+            RestoreFromTray();
+            return;
+        }
+        if (m.Msg == 0x0312)
+        {
+            HandleHotkey(m.WParam.ToInt32());
+        }
+        else if (m.Msg == 0x0218)
+        {
+            HandlePowerBroadcast(m.WParam, m.LParam);
+        }
+        else if (m.Msg == 0x02B1)
+        {
+            HandleSessionChange(m.WParam);
+        }
+        base.WndProc(ref m);
+    }
+
+    private void HandleHotkey(int id)
+    {
+        switch (id)
+        {
+            case HotkeyToggle:
+                if (_running) StopRunning();
+                else if (_modeIndex == 2) ShowStatus("Mode Manual aktif — Ctrl+Alt+1/2 untuk mode Beat/Pulsa.");
+                else if (_led != null && !_busyTest) StartRunning();
+                break;
+            case HotkeyModeBeat:
+                SelectModeFromTray(0);
+                break;
+            case HotkeyModePulse:
+                SelectModeFromTray(1);
+                break;
+            case HotkeyModeManual:
+                SelectModeFromTray(2);
+                break;
+            case HotkeyToggleWindow:
+                if (Visible) HideToTray();
+                else RestoreFromTray();
+                break;
+        }
+    }
+
+    private void HandleSessionChange(IntPtr wParam)
+    {
+        int code = wParam.ToInt32();
+        if (code == 0x7 || code == 0x2)
+        {
+            _blockLock = true;
+            UpdatePowerPause("layar terkunci");
+        }
+        else if (code == 0x8 || code == 0x1)
+        {
+            _blockLock = false;
+            UpdatePowerPause();
+        }
+    }
+
+    private void HandlePowerBroadcast(IntPtr wParam, IntPtr lParam)
+    {
+        int code = wParam.ToInt32();
+        if (code == 0x0004)
+        {
+            _blockSuspend = true;
+            UpdatePowerPause("laptop sleep");
+        }
+        else if (code == 0x0007 || code == 0x0012)
+        {
+            _blockSuspend = false;
+            UpdatePowerPause();
+        }
+        else if (code == 0x8013 && lParam != IntPtr.Zero)
+        {
+            try
+            {
+                var setting = Marshal.PtrToStructure<PowerBroadcastSetting>(lParam);
+                if (setting.PowerSetting == GuidConsoleDisplayState)
+                {
+                    byte state = setting.Data;
+                    if (state == 0)
+                    {
+                        _blockDisplay = true;
+                        UpdatePowerPause("layar mati");
+                    }
+                    else
+                    {
+                        _blockDisplay = false;
+                        UpdatePowerPause();
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void UpdatePowerPause(string reason = null)
+    {
+        bool blocked = (_settings?.PauseOnLock ?? true) && (_blockLock || _blockDisplay || _blockSuspend);
+        if (blocked && !_powerPaused)
+        {
+            _powerPaused = true;
+            PauseForPower(reason ?? "laptop tidak aktif");
+        }
+        else if (!blocked && _powerPaused)
+        {
+            _powerPaused = false;
+            ResumeFromPower();
+        }
+    }
+
+    private void PauseForPower(string reason)
+    {
+        if (_busyTest || IsDisposed) return;
+        _resumeAfterPowerPause = false;
+        if (_running)
+        {
+            StopRunning();
+            _resumeAfterPowerPause = true;
+            ShowStatus("Dijeda otomatis — " + reason + ".");
+        }
+        else if (_led != null && _led.Controlling)
+        {
+            _pausedManualDuty = _manualDuty;
+            _resumeAfterPowerPause = true;
+            try { _led.EndControl(); } catch { }
+            ShowStatus("Lampu dimatikan sementara — " + reason + ".");
+        }
+        UpdateTrayMenuState();
+    }
+
+    private void ResumeFromPower()
+    {
+        if (!_resumeAfterPowerPause) return;
+        _resumeAfterPowerPause = false;
+        if (IsDisposed) return;
+        if (_modeIndex == 2)
+        {
+            if (_led != null)
+            {
+                try
+                {
+                    byte duty = _pausedManualDuty;
+                    if (duty == 0) _led.SetOff();
+                    else _led.ForceDuty(duty);
+                    _appliedDuty = duty;
+                    _appliedOn = duty > 0;
+                    ShowStatus($"Manual dilanjutkan: duty 0x{duty:X2}");
+                }
+                catch (Exception ex)
+                {
+                    ShowStatus("Gagal melanjutkan lampu: " + ex.Message);
+                }
+            }
+            UpdateTrayMenuState();
+            return;
+        }
+        if (_led != null && !_running && !_busyTest)
+            StartRunning();
+    }
+
+    private void CheckIdleAutoOff()
+    {
+        if (!_running || _busyTest || _settings == null) return;
+        int mins = _settings.IdleOffMinutes;
+        if (mins <= 0) return;
+        long now = Environment.TickCount64;
+        if (now - _lastIdleCheckMs < 1000) return;
+        _lastIdleCheckMs = now;
+        long last = Interlocked.Read(ref _lastSoundMs);
+        if (last <= 0) return;
+        if (now - last >= mins * 60000L)
+        {
+            StopRunning();
+            ShowStatus($"Auto-off: tidak ada audio selama {mins} menit.");
+            try
+            {
+                _trayIcon?.ShowBalloonTip(3000, "LED Beat auto-off",
+                    $"Lampu dimatikan karena tidak ada audio selama {mins} menit.", ToolTipIcon.Info);
+            }
+            catch { }
+        }
+    }
+
     private void BuildUi()
     {
         _chkAutostart = new ToggleSwitch
         {
             Text = "Autostart",
-            Location = new Point(384, 17),
-            Size = new Size(130, 30)
+            Location = new Point(370, 17),
+            Size = new Size(120, 30)
         };
         _chkAutostart.CheckedChanged += ChkAutostart_CheckedChanged;
         Controls.Add(_chkAutostart);
@@ -191,14 +573,15 @@ public sealed class MainForm : Form
         {
             Text = "Panduan",
             Icon = IconType.Info,
-            Location = new Point(522, 16),
-            Size = new Size(114, 32),
+            Location = new Point(536, 16),
+            Size = new Size(100, 32),
             Font = Theme.MakeSemibold(9f)
         };
         _btnGuide.Click += (_, _) =>
         {
+            if (!Visible) RestoreFromTray();
             using var guide = new GuideForm();
-            guide.ShowDialog(this);
+            DialogHelper.ShowDialog(guide, this);
         };
         Controls.Add(_btnGuide);
 
@@ -206,7 +589,7 @@ public sealed class MainForm : Form
         _btnUpdate = new ThemedButton
         {
             Icon = IconType.Refresh,
-            Location = new Point(344, 16),
+            Location = new Point(332, 16),
             Size = new Size(32, 32),
             Radius = 16f
         };
@@ -217,6 +600,18 @@ public sealed class MainForm : Form
             else await CheckForUpdatesAsync(true);
         };
         Controls.Add(_btnUpdate);
+
+        _optionsTip = new ToolTip();
+        _btnOptions = new ThemedButton
+        {
+            Icon = IconType.Gear,
+            Location = new Point(496, 16),
+            Size = new Size(32, 32),
+            Radius = 16f
+        };
+        _optionsTip.SetToolTip(_btnOptions, "Opsi: mulai diminimalkan, auto-off, hotkey");
+        _btnOptions.Click += (_, _) => ShowOptionsDialog();
+        Controls.Add(_btnOptions);
 
         _lblEc = new StatusLine
         {
@@ -782,6 +1177,15 @@ public sealed class MainForm : Form
         }
     }
 
+    private void MainForm_Shown(object sender, EventArgs e)
+    {
+        if (_preview || _settings == null || !_settings.StartMinimized) return;
+        BeginInvoke(new Action(() =>
+        {
+            if (!IsDisposed && Visible) HideToTray();
+        }));
+    }
+
     private void MainForm_Load(object sender, EventArgs e)
     {
         RebuildBackground();
@@ -880,6 +1284,24 @@ public sealed class MainForm : Form
         };
         _updateTimer.Start();
         _ = CheckForUpdatesOnStartupAsync();
+
+        try { _sessionNotifyRegistered = WTSRegisterSessionNotification(Handle, 0); } catch { }
+        try
+        {
+            var displayGuid = GuidConsoleDisplayState;
+            _displayNotifyHandle = RegisterPowerSettingNotification(Handle, ref displayGuid, 0);
+        }
+        catch { }
+        ApplyHotkeys();
+
+        if (_settings.AutoStartOnLaunch && _led != null && _modeIndex != 2)
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (!IsDisposed && _led != null && !_running && !_busyTest && _settings.AutoStartOnLaunch)
+                    StartRunning();
+            }));
+        }
     }
 
     private async Task CheckForUpdatesOnStartupAsync()
@@ -1347,6 +1769,7 @@ public sealed class MainForm : Form
     private void StartRunning()
     {
         if (_led == null || _running || _modeIndex == 2) return;
+        _resumeAfterPowerPause = false;
         var dev = _cmbDevice.SelectedItem as AudioDeviceItem;
         if (dev == null)
         {
@@ -1378,6 +1801,8 @@ public sealed class MainForm : Form
                 _beatStartMs = long.MinValue;
                 _lastAudioMs = 0;
                 _pulseEnv = 0;
+                _lastIdleCheckMs = 0;
+                Interlocked.Exchange(ref _lastSoundMs, Environment.TickCount64);
                 _led.BeginControl();
                 _running = true;
             }
@@ -1399,6 +1824,7 @@ public sealed class MainForm : Form
     private void StopRunning()
     {
         bool wasRunning = _running;
+        _resumeAfterPowerPause = false;
         lock (_applyLock)
         {
             _running = false;
@@ -1440,6 +1866,15 @@ public sealed class MainForm : Form
 
         try
         {
+            float peak = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                float a = mono[i];
+                if (a < 0f) a = -a;
+                if (a > peak) peak = a;
+            }
+            if (peak > 0.003f) Interlocked.Exchange(ref _lastSoundMs, Environment.TickCount64);
+
             detector.Sensitivity = Volatile.Read(ref _sensitivityX10) / 10.0;
             detector.MinIntervalMs = Volatile.Read(ref _minIntervalMs);
 
@@ -1581,10 +2016,12 @@ public sealed class MainForm : Form
             1 => "Terang lampu mengikuti kekuatan bass secara kontinu.",
             _ => "Lampu diatur langsung lewat slider Kontrol Manual di bawah."
         };
+        UpdateTrayMenuState();
     }
 
     private void UpdateVisualizer()
     {
+        CheckIdleAutoOff();
         bool manual = _modeIndex == 2;
         _viz.ManualMode = manual;
         if (manual)
@@ -1631,6 +2068,17 @@ public sealed class MainForm : Form
         _uiTimer?.Stop();
         try { _updateTimer?.Stop(); _updateTimer?.Dispose(); } catch { }
         try { _updateCts?.Cancel(); } catch { }
+        UnregisterHotkeys();
+        if (_displayNotifyHandle != IntPtr.Zero)
+        {
+            try { UnregisterPowerSettingNotification(_displayNotifyHandle); } catch { }
+            _displayNotifyHandle = IntPtr.Zero;
+        }
+        if (_sessionNotifyRegistered)
+        {
+            try { WTSUnRegisterSessionNotification(Handle); } catch { }
+            _sessionNotifyRegistered = false;
+        }
         CleanupAudio();
         try { _led?.Dispose(); } catch { }
         if (_trayIcon != null)

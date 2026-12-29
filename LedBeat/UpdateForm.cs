@@ -143,6 +143,6 @@ public sealed class UpdateForm : Form
     public static bool Show(IWin32Window owner, UpdateInfo info, string currentVersion)
     {
         using var form = new UpdateForm(info, currentVersion);
-        return form.ShowDialog(owner) == DialogResult.OK && form.Accepted;
+        return DialogHelper.ShowDialog(form, owner) == DialogResult.OK && form.Accepted;
     }
 }

@@ -31,6 +31,11 @@ public sealed class AppSettings
     public int ManualPercent { get; set; } = 100;
     public string LastPreset { get; set; } = "";
     public Dictionary<string, PresetData> Presets { get; set; } = new();
+    public bool StartMinimized { get; set; } = true;
+    public bool AutoStartOnLaunch { get; set; }
+    public bool PauseOnLock { get; set; } = true;
+    public int IdleOffMinutes { get; set; } = 5;
+    public bool GlobalHotkeys { get; set; } = true;
 
     public PresetData ToPreset()
     {
@@ -68,6 +73,7 @@ public sealed class AppSettings
         MinIntervalMs = Math.Clamp(MinIntervalMs, 80, 350);
         MaxDuty = Math.Clamp(MaxDuty, 60, LedController.DutyMax);
         ManualPercent = Math.Clamp(ManualPercent, 0, 100);
+        IdleOffMinutes = Math.Clamp(IdleOffMinutes, 0, 120);
         SelectedDevice ??= "";
         LastPreset ??= "";
         if (Presets == null) Presets = new();

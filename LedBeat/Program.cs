@@ -12,6 +12,31 @@ internal static class Program
 {
     [DllImport("kernel32.dll")]
     private static extern bool AttachConsole(int dwProcessId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int RegisterWindowMessage(string lpString);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+    private static readonly IntPtr HwndBroadcast = new(0xFFFF);
+
+    private static Mutex AcquireGuiMutex()
+    {
+        var mutex = new Mutex(false, @"Local\LedBeat.Gui.Instance");
+        bool first;
+        try
+        {
+            first = mutex.WaitOne(0, false);
+        }
+        catch (AbandonedMutexException)
+        {
+            first = true;
+        }
+        if (first) return mutex;
+        mutex.Dispose();
+        return null;
+    }
 
     [STAThread]
     private static int Main(string[] args)
@@ -83,10 +108,34 @@ internal static class Program
             }
         }
 
+        Mutex guiMutex = null;
+        if (!preview)
+        {
+            guiMutex = AcquireGuiMutex();
+            if (guiMutex == null)
+            {
+                AllowSetForegroundWindow(0xFFFFFFFF);
+                int msg = RegisterWindowMessage("LedBeat.ShowExistingInstance");
+                if (msg != 0) PostMessage(HwndBroadcast, (uint)msg, IntPtr.Zero, IntPtr.Zero);
+                return 0;
+            }
+        }
+
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new MainForm(preview));
+        try
+        {
+            Application.Run(new MainForm(preview));
+        }
+        finally
+        {
+            if (guiMutex != null)
+            {
+                try { guiMutex.ReleaseMutex(); } catch { }
+                guiMutex.Dispose();
+            }
+        }
         return 0;
     }
 

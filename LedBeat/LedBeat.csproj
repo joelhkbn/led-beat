@@ -11,7 +11,7 @@
     <AssemblyName>LedBeat</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-    <Version>1.1.2</Version>
+    <Version>1.2.0</Version>
     <Product>LED Beat</Product>
     <Description>Keyboard backlight rhythm controller for ADVAN Work Plus 1701 (ITE IT5570E EC)</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

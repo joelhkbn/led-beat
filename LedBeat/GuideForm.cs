@@ -52,7 +52,7 @@ public sealed class GuideForm : Form
         }
 
         Add("1", IconType.Play, "Buka aplikasinya",
-            "Klik dua kali LedBeat.exe atau shortcut LED Beat di Desktop. Kalau Windows bertanya izin Administrator saat pertama memasang layanan, klik Yes. Setelah itu, membuka LED Beat nggak perlu izin lagi. Tunggu sampai muncul tulisan hijau “EC terdeteksi” di bagian atas.");
+            "Klik dua kali LedBeat.exe atau shortcut LED Beat di Desktop. Kalau Windows bertanya izin Administrator saat pertama memasang layanan, klik Yes. Setelah itu, membuka LED Beat nggak perlu izin lagi. LED Beat langsung berjalan di tray — klik ikonnya di kanan bawah taskbar (atau tekan Ctrl+Alt+M) untuk membuka jendela. Kalau mau jendela langsung terbuka, matikan “Mulai diminimalkan ke tray” di ⚙ Opsi.");
 
         Add("2", IconType.Headphone, "Pilih sumber suara",
             "Biarkan di Audio Sistem (Loopback) supaya lampu mengikuti lagu dari Spotify, YouTube, atau pemutar musik apa pun. Pilih Mikrofon kalau ingin lampu mengikuti suara speaker di sekitar laptop.");
@@ -89,6 +89,15 @@ public sealed class GuideForm : Form
 
         Add("9", IconType.Check, "Aman dipakai",
             "Saat kamu klik Berhenti atau menutup aplikasi, lampu keyboard otomatis dikembalikan ke keadaan semula. Tombol Fn+F9 bawaan laptop juga tetap bisa dipakai kapan saja.");
+
+        Add("10", IconType.Sliders, "Opsi, hotkey & menu tray",
+            "Klik tombol ⚙ di kanan atas untuk membuka Opsi LED Beat:",
+            "Mulai diminimalkan ke tray — jendela tidak muncul saat dibuka, aplikasi langsung jalan di tray.",
+            "Mulai otomatis saat LED Beat dibuka — mode Kedip/Pulsa langsung mendengarkan audio.",
+            "Jeda saat layar terkunci / mati / sleep — lampu dipulihkan, lalu lanjut sendiri saat aktif lagi.",
+            "Auto-off saat audio diam — pilihan Nonaktif / 1 / 3 / 5 / 10 / 30 menit.",
+            "Hotkey global — Ctrl+Alt+L Mulai/Berhenti, Ctrl+Alt+1/2/3 Kedip/Pulsa/Manual, Ctrl+Alt+M tampil/sembunyi.",
+            "Klik kanan ikon tray untuk menu cepat: Buka, Mulai/Berhenti, Mode, Cek Update, Opsi…, Keluar.");
 
         _scroll.AutoScrollMinSize = new Size(0, y + 6);
 
