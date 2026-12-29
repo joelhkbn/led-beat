@@ -13,7 +13,8 @@ Aplikasi Windows untuk mengontrol backlight keyboard laptop **ADVAN 1701 (Work P
 - **Tiga mode**: Kedip saat Beat (fade halus), Pulsa Bass, dan Manual (slider 0–100% + tombol Mati / Redup / Terang).
 - **Audio fleksibel**: WASAPI loopback (suara sistem) atau mikrofon, buffer 20 ms, deteksi beat FFT spectral flux 35–170 Hz.
 - **Tanpa UAC setelah pasang sekali**: layanan `LedBeatEcService` (LocalSystem, start otomatis) mengakses EC lewat PawnIO; GUI non-admin tersambung lewat named pipe `LedBeat.Ec.v1`. Pasang lewat dialog saat pertama membuka aplikasi atau `LedBeat.exe --install-service`.
-- **Lengkap & aman**: preset + pengaturan otomatis (`%APPDATA%\LedBeat\settings.json`), toggle **Autostart**, tombol **Panduan** 9 kartu di dalam aplikasi, **minimize ke tray** (klik ikon tray untuk membuka lagi, klik kanan → Buka LED Beat / Keluar), **Tes Lampu**, **Info EC**, dan state `GPCRA1`/`DCR1` dikembalikan saat berhenti atau aplikasi ditutup.
+- **Update otomatis**: LED Beat mengecek rilis terbaru di GitHub saat dibuka (dan tiap 6 jam). Kalau ada versi baru, tombol **↻** di kanan atas menyala emas + notifikasi tray muncul; klik tombol itu lalu **Perbarui Sekarang** untuk mengunduh, mengganti file, dan membuka ulang aplikasi otomatis tanpa download/install manual.
+- **Lengkap & aman**: preset + pengaturan otomatis (`%APPDATA%\LedBeat\settings.json`), toggle **Autostart**, tombol **Panduan** 9 kartu di dalam aplikasi, **minimize ke tray** (klik ikon tray untuk membuka lagi, klik kanan → Buka LED Beat / Cek Update / Keluar), **Tes Lampu**, **Info EC**, dan state `GPCRA1`/`DCR1` dikembalikan saat berhenti atau aplikasi ditutup.
 
 ## Cara pakai
 
@@ -22,7 +23,7 @@ Aplikasi Windows untuk mengontrol backlight keyboard laptop **ADVAN 1701 (Work P
 3. Biarkan **Sumber Audio** di *Audio Sistem (Loopback)*, pilih mode (misalnya **Kedip saat Beat**), putar lagu, lalu klik **▶ Mulai**.
 4. Klik **■ Berhenti** untuk mengembalikan lampu. Toggle **Autostart** di kanan atas membuat aplikasi terbuka saat Windows menyala; klik **Panduan** untuk panduan lengkap di dalam aplikasi. Tombol minimize (**—**) menyembunyikan jendela ke tray — klik ikon LED Beat di tray untuk membukanya lagi.
 
-Perintah CLI: `--install-service`, `--uninstall-service`, `--diag`, `--test-blink`, `--selftest`, `--audio-test`, `--preview`, `--help`. `--diag` dan `--test-blink` otomatis memakai layanan sehingga tidak perlu UAC.
+Perintah CLI: `--install-service`, `--uninstall-service`, `--diag`, `--test-blink`, `--selftest`, `--audio-test`, `--check-update`, `--preview`, `--help`. `--diag` dan `--test-blink` otomatis memakai layanan sehingga tidak perlu UAC. Tombol **↻** di kanan atas (sebelah toggle Autostart) dipakai untuk cek update manual.
 
 ## Riset keluarga ADVAN Work Plus ber-backlight
 

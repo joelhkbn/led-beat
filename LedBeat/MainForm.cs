@@ -3,6 +3,7 @@ using System.Drawing.Text;
 using LedBeat.Audio;
 using LedBeat.Ec;
 using LedBeat.Ui;
+using LedBeat.Update;
 
 namespace LedBeat;
 
@@ -57,7 +58,16 @@ public sealed class MainForm : Form
     private bool _suppressAutostart;
     private NotifyIcon _trayIcon;
     private ContextMenuStrip _trayMenu;
+    private ToolStripMenuItem _trayCheckItem;
     private bool _trayHintShown;
+    private ThemedButton _btnUpdate;
+    private ToolTip _updateTip;
+    private UpdateInfo _availableUpdate;
+    private bool _updateChecking;
+    private bool _updating;
+    private bool _updateNotified;
+    private System.Windows.Forms.Timer _updateTimer;
+    private CancellationTokenSource _updateCts;
 
     private readonly bool _preview;
 
@@ -106,7 +116,15 @@ public sealed class MainForm : Form
         openItem.Click += (_, _) => RestoreFromTray();
         var exitItem = new ToolStripMenuItem("Keluar");
         exitItem.Click += (_, _) => ExitFromTray();
+        _trayCheckItem = new ToolStripMenuItem("Cek Update");
+        _trayCheckItem.Click += async (_, _) =>
+        {
+            RestoreFromTray();
+            if (_availableUpdate != null) await ShowUpdateDialogAsync();
+            else await CheckForUpdatesAsync(true);
+        };
         _trayMenu.Items.Add(openItem);
+        _trayMenu.Items.Add(_trayCheckItem);
         _trayMenu.Items.Add(new ToolStripSeparator());
         _trayMenu.Items.Add(exitItem);
 
@@ -183,6 +201,22 @@ public sealed class MainForm : Form
             guide.ShowDialog(this);
         };
         Controls.Add(_btnGuide);
+
+        _updateTip = new ToolTip();
+        _btnUpdate = new ThemedButton
+        {
+            Icon = IconType.Refresh,
+            Location = new Point(344, 16),
+            Size = new Size(32, 32),
+            Radius = 16f
+        };
+        _updateTip.SetToolTip(_btnUpdate, "Cek update (versi sekarang v" + UpdateChecker.CurrentVersionText + ")");
+        _btnUpdate.Click += async (_, _) =>
+        {
+            if (_availableUpdate != null) await ShowUpdateDialogAsync();
+            else await CheckForUpdatesAsync(true);
+        };
+        Controls.Add(_btnUpdate);
 
         _lblEc = new StatusLine
         {
@@ -835,6 +869,160 @@ public sealed class MainForm : Form
             if (_modeIndex == 2 && _led != null) ApplyManualFromSlider();
             ShowStatus("Siap. Pilih sumber audio lalu klik Mulai, atau gunakan slider Kontrol Manual.");
         }
+
+        _updateCts = new CancellationTokenSource();
+        _updateTimer = new System.Windows.Forms.Timer { Interval = 6 * 60 * 60 * 1000 };
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Stop();
+            await CheckForUpdatesAsync(false);
+            if (!IsDisposed && !_updating) _updateTimer.Start();
+        };
+        _updateTimer.Start();
+        _ = CheckForUpdatesOnStartupAsync();
+    }
+
+    private async Task CheckForUpdatesOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(900, _updateCts.Token);
+            await CheckForUpdatesAsync(false);
+        }
+        catch (OperationCanceledException) { }
+        catch { }
+    }
+
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_updateChecking || _updating) return;
+        _updateChecking = true;
+        if (manual && !IsDisposed) ShowStatus("Memeriksa update…");
+        try
+        {
+            var token = _updateCts?.Token ?? CancellationToken.None;
+            var info = await UpdateChecker.CheckLatestAsync(token);
+            if (info == null)
+            {
+                _availableUpdate = null;
+                if (!IsDisposed) ApplyNoUpdateUi();
+                if (manual && !IsDisposed) ShowStatus($"LED Beat sudah versi terbaru (v{UpdateChecker.CurrentVersionText}).");
+                return;
+            }
+            _availableUpdate = info;
+            if (IsDisposed) return;
+            ApplyUpdateAvailableUi(info);
+            if (!_updateNotified)
+            {
+                _updateNotified = true;
+                try
+                {
+                    _trayIcon?.ShowBalloonTip(4000, "Update LED Beat tersedia",
+                        $"Versi v{info.VersionText} sudah tersedia. Klik tombol update di aplikasi untuk memperbarui.",
+                        ToolTipIcon.Info);
+                }
+                catch { }
+            }
+            if (manual)
+            {
+                await ShowUpdateDialogAsync();
+            }
+            else if (!_running && !_busyTest)
+            {
+                ShowStatus($"Update v{info.VersionText} tersedia — klik tombol update di kanan atas.");
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (manual && !IsDisposed)
+            {
+                ShowStatus("Gagal memeriksa update.");
+                MessageBox.Show(this, "Tidak bisa memeriksa update:\n\n" + ex.Message,
+                    "Cek Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            _updateChecking = false;
+        }
+    }
+
+    private void ApplyUpdateAvailableUi(UpdateInfo info)
+    {
+        if (_btnUpdate == null) return;
+        _btnUpdate.Style = ButtonStyle.Primary;
+        _btnUpdate.Invalidate();
+        _updateTip?.SetToolTip(_btnUpdate, $"Update v{info.VersionText} tersedia — klik untuk memperbarui");
+        if (_trayCheckItem != null) _trayCheckItem.Text = $"Update ke v{info.VersionText}";
+    }
+
+    private void ApplyNoUpdateUi()
+    {
+        if (_btnUpdate == null) return;
+        _btnUpdate.Style = ButtonStyle.Glass;
+        _btnUpdate.Invalidate();
+        _updateTip?.SetToolTip(_btnUpdate, $"Cek update (versi sekarang v{UpdateChecker.CurrentVersionText})");
+        if (_trayCheckItem != null) _trayCheckItem.Text = "Cek Update";
+    }
+
+    private async Task ShowUpdateDialogAsync()
+    {
+        if (_availableUpdate == null || _updating) return;
+        var info = _availableUpdate;
+        if (!Visible) RestoreFromTray();
+        if (!UpdateForm.Show(this, info, UpdateChecker.CurrentVersionText)) return;
+        await StartUpdateAsync(info);
+    }
+
+    private async Task StartUpdateAsync(UpdateInfo info)
+    {
+        if (_updating) return;
+        _updating = true;
+        if (_btnUpdate != null) _btnUpdate.Enabled = false;
+        ShowStatus($"Mengunduh update v{info.VersionText}… 0%");
+        string dir = Path.Combine(Path.GetTempPath(), "LedBeatUpdate");
+        string newFile = Path.Combine(dir, "LedBeat.new.exe");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var progress = new Progress<double>(p =>
+            {
+                if (!IsDisposed) ShowStatus($"Mengunduh update v{info.VersionText}… {(int)Math.Round(p * 100)}%");
+            });
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_updateCts?.Token ?? CancellationToken.None);
+            await UpdateChecker.DownloadAssetAsync(info, newFile, progress, cts.Token);
+            if (!UpdateChecker.VerifyDownloadedVersion(newFile, info.Version))
+                throw new InvalidDataException("File update tidak valid atau versinya tidak cocok.");
+            string target = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
+                throw new InvalidOperationException("Lokasi aplikasi tidak ditemukan.");
+            if (!UpdateChecker.LaunchSelfUpdate(newFile, target, out string err))
+                throw new Exception(err);
+            ShowStatus("Update siap — LED Beat akan terbuka lagi sebentar…");
+            Close();
+        }
+        catch (OperationCanceledException)
+        {
+            _updating = false;
+            if (!IsDisposed)
+            {
+                if (_btnUpdate != null) _btnUpdate.Enabled = true;
+                ShowStatus("Update dibatalkan.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _updating = false;
+            if (!IsDisposed)
+            {
+                if (_btnUpdate != null) _btnUpdate.Enabled = true;
+                ShowStatus("Gagal update.");
+                MessageBox.Show(this, "Gagal memperbarui LED Beat:\n\n" + ex.Message +
+                    (string.IsNullOrEmpty(info.ReleaseUrl) ? "" : "\n\nHalaman rilis:\n" + info.ReleaseUrl),
+                    "Update LED Beat", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
     }
 
     private void ApplyEcConnected()
@@ -1441,6 +1629,8 @@ public sealed class MainForm : Form
         SaveSettingsNow();
         _running = false;
         _uiTimer?.Stop();
+        try { _updateTimer?.Stop(); _updateTimer?.Dispose(); } catch { }
+        try { _updateCts?.Cancel(); } catch { }
         CleanupAudio();
         try { _led?.Dispose(); } catch { }
         if (_trayIcon != null)

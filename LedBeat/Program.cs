@@ -4,6 +4,7 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using LedBeat.Audio;
 using LedBeat.Ec;
+using LedBeat.Update;
 
 namespace LedBeat;
 
@@ -69,7 +70,7 @@ internal static class Program
         bool preview = args.Any(a => string.Equals(a, "--preview", StringComparison.OrdinalIgnoreCase));
         if (args.Length > 0 && !preview)
         {
-            if (cmd is "--selftest" or "--audio-test" or "--diag" or "--test-blink" or "--help" or "-h" or "/?")
+            if (cmd is "--selftest" or "--audio-test" or "--diag" or "--test-blink" or "--check-update" or "--help" or "-h" or "/?")
             {
                 AttachConsole(-1);
                 if (cmd is "--diag" or "--test-blink" && !IsAdmin() && !ServiceInstaller.IsServiceAvailable(400))
@@ -159,6 +160,7 @@ internal static class Program
                     Console.WriteLine("  LedBeat.exe --test-blink         Tes pola lampu (off/redup/terang/kedip) lalu pulihkan");
                     Console.WriteLine("  LedBeat.exe --selftest           Tes algoritma deteksi beat dengan sinyal sintetis");
                     Console.WriteLine("  LedBeat.exe --audio-test         Tes tangkap audio loopback low-latency 1,5 detik");
+                    Console.WriteLine("  LedBeat.exe --check-update       Cek rilis terbaru di GitHub");
                     Console.WriteLine("  LedBeat.exe --preview            Buka UI tanpa akses EC (pratinjau tampilan)");
                     return 0;
 
@@ -188,6 +190,16 @@ internal static class Program
 
                 case "--audio-test":
                     return RunAudioTest();
+
+                case "--check-update":
+                {
+                    var info = UpdateChecker.CheckLatestAsync().GetAwaiter().GetResult();
+                    if (info == null)
+                        Console.WriteLine($"LED Beat v{UpdateChecker.CurrentVersionText} sudah versi terbaru.");
+                    else
+                        Console.WriteLine($"Update tersedia: v{info.VersionText} — {info.ReleaseUrl}");
+                    return 0;
+                }
 
                 default:
                     Console.WriteLine("Perintah tidak dikenal. Pakai --help.");
