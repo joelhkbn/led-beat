@@ -13,14 +13,14 @@ Aplikasi Windows untuk mengontrol backlight keyboard laptop **ADVAN 1701 (Work P
 - **Tiga mode**: Kedip saat Beat (fade halus), Pulsa Bass, dan Manual (slider 0–100% + tombol Mati / Redup / Terang).
 - **Audio fleksibel**: WASAPI loopback (suara sistem) atau mikrofon, buffer 20 ms, deteksi beat FFT spectral flux 35–170 Hz.
 - **Tanpa UAC setelah pasang sekali**: layanan `LedBeatEcService` (LocalSystem, start otomatis) mengakses EC lewat PawnIO; GUI non-admin tersambung lewat named pipe `LedBeat.Ec.v1`. Pasang lewat dialog saat pertama membuka aplikasi atau `LedBeat.exe --install-service`.
-- **Lengkap & aman**: preset + pengaturan otomatis (`%APPDATA%\LedBeat\settings.json`), toggle **Autostart**, tombol **Panduan** 9 kartu di dalam aplikasi, **Tes Lampu**, **Info EC**, dan state `GPCRA1`/`DCR1` dikembalikan saat berhenti atau aplikasi ditutup.
+- **Lengkap & aman**: preset + pengaturan otomatis (`%APPDATA%\LedBeat\settings.json`), toggle **Autostart**, tombol **Panduan** 9 kartu di dalam aplikasi, **minimize ke tray** (klik ikon tray untuk membuka lagi, klik kanan → Buka LED Beat / Keluar), **Tes Lampu**, **Info EC**, dan state `GPCRA1`/`DCR1` dikembalikan saat berhenti atau aplikasi ditutup.
 
 ## Cara pakai
 
 1. Pastikan **PawnIO** (https://pawnio.eu) dan **.NET 7 Desktop Runtime** sudah terpasang.
 2. Buka `LedBeat.exe`. Di PC baru, klik **Yes** saat dialog **Pasang Layanan** muncul, lalu setujui UAC **sekali**; setelah itu tidak ada UAC lagi (status hijau memuat `• via layanan`).
 3. Biarkan **Sumber Audio** di *Audio Sistem (Loopback)*, pilih mode (misalnya **Kedip saat Beat**), putar lagu, lalu klik **▶ Mulai**.
-4. Klik **■ Berhenti** untuk mengembalikan lampu. Toggle **Autostart** di kanan atas membuat aplikasi terbuka saat Windows menyala; klik **Panduan** untuk panduan lengkap di dalam aplikasi.
+4. Klik **■ Berhenti** untuk mengembalikan lampu. Toggle **Autostart** di kanan atas membuat aplikasi terbuka saat Windows menyala; klik **Panduan** untuk panduan lengkap di dalam aplikasi. Tombol minimize (**—**) menyembunyikan jendela ke tray — klik ikon LED Beat di tray untuk membukanya lagi.
 
 Perintah CLI: `--install-service`, `--uninstall-service`, `--diag`, `--test-blink`, `--selftest`, `--audio-test`, `--preview`, `--help`. `--diag` dan `--test-blink` otomatis memakai layanan sehingga tidak perlu UAC.
 
@@ -39,4 +39,4 @@ dotnet publish LedBeat\LedBeat.csproj -c Release -r win-x64 --self-contained fal
 dotnet run --project LedBeat.Tests -c Release
 ```
 
-Prasyarat: .NET SDK 7.0, paket NuGet NAudio 2.2.1 / System.ServiceProcess.ServiceController 7.0.0 / System.IO.Pipes.AccessControl 5.0.0, serta PawnIO. Kode aplikasi berlisensi MIT © 2026 **Joel Hukubun**; detail komponen pihak ketiga ada di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Prasyarat: .NET SDK 7.0, paket NuGet NAudio 2.2.1 / System.ServiceProcess.ServiceController 7.0.0 / System.IO.Pipes.AccessControl 5.0.0, serta PawnIO. Ikon aplikasi memakai glyph Lucide `audio-lines` (ISC) yang dirender lewat `tools/make-icon.ps1`. Kode aplikasi berlisensi MIT © 2026 **Joel Hukubun**; detail komponen pihak ketiga ada di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

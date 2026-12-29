@@ -55,6 +55,9 @@ public sealed class MainForm : Form
     private ToggleSwitch _chkAutostart;
     private ThemedButton _btnGuide;
     private bool _suppressAutostart;
+    private NotifyIcon _trayIcon;
+    private ContextMenuStrip _trayMenu;
+    private bool _trayHintShown;
 
     private readonly bool _preview;
 
@@ -75,14 +78,84 @@ public sealed class MainForm : Form
                  ControlStyles.UserPaint |
                  ControlStyles.ResizeRedraw, true);
 
+        Icon appIcon = SystemIcons.Application;
+        try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application; } catch { }
+        Icon = appIcon;
+        InitTrayIcon(appIcon);
+
         BuildUi();
         Load += MainForm_Load;
         FormClosing += MainForm_FormClosing;
         Resize += (_, _) =>
         {
+            if (WindowState == FormWindowState.Minimized)
+            {
+                BeginInvoke(new Action(HideToTray));
+                return;
+            }
             RebuildBackground();
             Invalidate();
         };
+    }
+
+    private void InitTrayIcon(Icon appIcon)
+    {
+        _trayMenu = new ContextMenuStrip();
+        var openItem = new ToolStripMenuItem("Buka LED Beat");
+        openItem.Font = new Font(openItem.Font, FontStyle.Bold);
+        openItem.Click += (_, _) => RestoreFromTray();
+        var exitItem = new ToolStripMenuItem("Keluar");
+        exitItem.Click += (_, _) => ExitFromTray();
+        _trayMenu.Items.Add(openItem);
+        _trayMenu.Items.Add(new ToolStripSeparator());
+        _trayMenu.Items.Add(exitItem);
+
+        Icon trayGlyph = SystemIcons.Application;
+        try { trayGlyph = new Icon(appIcon, SystemInformation.SmallIconSize); } catch { }
+        _trayIcon = new NotifyIcon
+        {
+            Icon = trayGlyph,
+            Text = "LED Beat",
+            ContextMenuStrip = _trayMenu,
+            Visible = true
+        };
+        _trayIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) RestoreFromTray();
+        };
+        _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+    }
+
+    private void HideToTray()
+    {
+        if (!Visible || IsDisposed) return;
+        Hide();
+        if (!_trayHintShown)
+        {
+            _trayHintShown = true;
+            try
+            {
+                _trayIcon.ShowBalloonTip(2500, "LED Beat",
+                    "LED Beat tetap berjalan di tray. Klik ikonnya untuk membuka lagi.", ToolTipIcon.Info);
+            }
+            catch { }
+        }
+    }
+
+    private void RestoreFromTray()
+    {
+        if (IsDisposed) return;
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        ShowInTaskbar = true;
+        Activate();
+        BringToFront();
+    }
+
+    private void ExitFromTray()
+    {
+        if (_trayIcon != null) _trayIcon.Visible = false;
+        Close();
     }
 
     private void BuildUi()
@@ -1370,6 +1443,18 @@ public sealed class MainForm : Form
         _uiTimer?.Stop();
         CleanupAudio();
         try { _led?.Dispose(); } catch { }
+        if (_trayIcon != null)
+        {
+            try
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+            }
+            catch { }
+            _trayIcon = null;
+        }
+        _trayMenu?.Dispose();
+        _trayMenu = null;
         _bgCache?.Dispose();
     }
 }
