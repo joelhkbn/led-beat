@@ -1,0 +1,53 @@
+name: Sign release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sign:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '7.0.x'
+      - name: Test
+        run: dotnet run --project LedBeat.Tests -c Release
+      - name: Publish unsigned artifact
+        run: dotnet publish LedBeat/LedBeat.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o out
+      - name: Upload unsigned artifact
+        id: upload-unsigned-artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LedBeat-unsigned
+          path: out/LedBeat.exe
+      - name: Submit SignPath signing request
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Verify signature and checksum
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature signed/LedBeat.exe
+          $sig | Format-List Status, StatusMessage, SignerCertificate
+          if ($sig.Status -ne 'Valid') { throw "Signature not valid: $($sig.Status)" }
+          $h = (Get-FileHash signed/LedBeat.exe -Algorithm SHA256).Hash.ToLower()
+          "SHA256=$h" | Out-File -Encoding ascii signed/LedBeat.exe.sha256
+          Get-Content signed/LedBeat.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LedBeat-signed
+          path: |
+            signed/LedBeat.exe
+            signed/LedBeat.exe.sha256

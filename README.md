@@ -5,6 +5,8 @@ Aplikasi Windows untuk mengontrol backlight keyboard laptop **ADVAN 1701 (Work P
 > **Dibuat oleh [Joel Hukubun](https://github.com/joelhkbn)** · MIT · Windows 11 · .NET 7 · WinForms · NAudio · PawnIO
 >
 > **Unduh:** [github.com/joelhkbn/led-beat/releases](https://github.com/joelhkbn/led-beat/releases)
+>
+> **Code signing policy:** [docs/code-signing-policy.md](docs/code-signing-policy.md) · **Privasi:** [PRIVACY.md](PRIVACY.md)
 
 ![Tampilan LED Beat](docs/screenshot.png)
 
@@ -32,6 +34,16 @@ Perintah CLI: `--install-service`, `--uninstall-service`, `--diag`, `--test-blin
 - **Workplus 1701** (Ryzen 5 6600H / Ryzen 7 7735HS / Intel i5-1235U; board IP3 ARN39-140H-YD): **terverifikasi** pada unit Ryzen 5 6600H dengan EC **ITE IT5570E** (register `GPCRA1`/`DCR1`). Varian Ryzen 7 7735HS dan Intel i5-1235U belum diuji.
 - **Workplus Air** (Ryzen 5 7535HS), **Workplus Heritage** (Ryzen 5 7535HS / Ryzen 7 255; board `SU ARN79C/AKN79C-140P-IMR`), **Workplus AI** (Ryzen 7 255; board `SU AKN79C-140P-IMR`): paket driver resminya hanya berisi driver hardware — tidak ada Control Center, hotkey, driver backlight, atau driver ITE EC. Chip EC board-board ini belum terverifikasi, jadi **belum diklaim kompatibel**.
 - LED Beat hanya mau mengontrol chip yang cocok (`ITE IT5570`, ID `0x55 0x70`); chip lain ditolak dengan aman.
+
+## Keamanan & verifikasi unduhan
+
+- Unduh **`LedBeat.exe`** hanya dari halaman [GitHub Releases resmi](https://github.com/joelhkbn/led-beat/releases). Jangan jalankan file dari mirror atau grup chat yang tidak dikenal.
+- Setiap rilis mencantumkan **ukuran dan SHA-256**; verifikasi di PowerShell:
+  ```powershell
+  Get-FileHash .\LedBeat.exe -Algorithm SHA256
+  ```
+- Aplikasi berjalan **tanpa hak admin** (`asInvoker`); layanan EC hanya dipasang sekali setelah kamu menyetujui dialog **Pasang Layanan** dan UAC. LED Beat tidak mengumpulkan data pribadi—lihat [PRIVACY.md](PRIVACY.md).
+- Selama rilis belum ditandatangani secara digital, Windows SmartScreen dapat menampilkan **"Windows protected your PC" / Unknown publisher**. Itu peringatan reputasi untuk aplikasi baru tanpa sertifikat, bukan deteksi virus (Windows Defender memindai `LedBeat.exe` v1.2.2: **no threats**). Kebijakan penandatanganan resmi ada di [docs/code-signing-policy.md](docs/code-signing-policy.md).
 
 ## Build & lisensi
 

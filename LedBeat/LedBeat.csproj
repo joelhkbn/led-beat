@@ -12,8 +12,20 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <Version>1.2.2</Version>
+    <FileVersion>1.2.2.0</FileVersion>
+    <AssemblyVersion>1.2.2.0</AssemblyVersion>
+    <InformationalVersion>1.2.2</InformationalVersion>
+    <AssemblyTitle>LED Beat</AssemblyTitle>
     <Product>LED Beat</Product>
-    <Description>Keyboard backlight rhythm controller for ADVAN Work Plus 1701 (ITE IT5570E EC)</Description>
+    <Company>Joel Hukubun</Company>
+    <Authors>Joel Hukubun</Authors>
+    <Copyright>Copyright © 2026 Joel Hukubun</Copyright>
+    <Description>LED Beat — lampu backlight keyboard ADVAN Work Plus 1701 (ITE IT5570E) mengikuti irama lagu</Description>
+    <PackageProjectUrl>https://github.com/joelhkbn/led-beat</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/joelhkbn/led-beat</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <NeutralLanguage>id-ID</NeutralLanguage>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 

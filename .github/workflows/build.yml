@@ -1,0 +1,36 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '7.0.x'
+      - name: Test
+        run: dotnet run --project LedBeat.Tests -c Release
+      - name: Publish single-file exe
+        run: dotnet publish LedBeat/LedBeat.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o out
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash out/LedBeat.exe -Algorithm SHA256).Hash.ToLower()
+          "SHA256=$h" | Out-File -Encoding ascii out/LedBeat.exe.sha256
+          Get-Content out/LedBeat.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LedBeat-unsigned
+          path: |
+            out/LedBeat.exe
+            out/LedBeat.exe.sha256
