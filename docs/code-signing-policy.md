@@ -7,6 +7,7 @@ LED Beat is an MIT-licensed open-source project. Official Windows binaries are b
 - **Committers and reviewers:** [Joel Hukubun (@joelhkbn)](https://github.com/joelhkbn)
 - **Approvers:** [Joel Hukubun (@joelhkbn)](https://github.com/joelhkbn)
 - **Privacy policy:** [PRIVACY.md](../PRIVACY.md)
+- **Panduan pengajuan SignPath:** [signpath-onboarding.md](signpath-onboarding.md)
 
 ## Verifikasi rilis
 
