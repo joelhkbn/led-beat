@@ -23,14 +23,14 @@ Jalan untuk menjawabnya ternyata cukup panjang, dan hampir semuanya harus dicari
 7. **Penyempurnaan UI & preset.** Tampilan dirombak menjadi tema navy–gold dengan kartu kaca, ikon vektor, slider dan dropdown custom, font **Segoe UI Variable**, visualizer bertingkat, plus fitur **Simpan / Hapus Preset** dan penyimpanan otomatis pengaturan terakhir di `%APPDATA%\LedBeat\settings.json`. Nama kreator ditampilkan di footer aplikasi.
 8. **QA & rilis.** Semua pengujian dijalankan sebelum rilis: unit test detektor beat dengan sinyal sintetis, uji tangkapan audio loopback low-latency, uji interaksi slider + autosave preset, uji hardware `--diag` dan `--test-blink` di EC asli, serta uji tampilan UI. Setelah itu source dan build `LedBeat.exe` dirilis di GitHub.
 
-### Angka pengerjaan (snapshot 29 Des 2026, 16:50 WITA)
+### Angka pengerjaan (snapshot 29 Des 2026, 16:53 WITA)
 
 | Metrik | Nilai |
 |---|---|
-| Mulai – snapshot | 29 Des 2026 15:37 WITA → 16:50 WITA (**± 1 jam 12 menit**) |
-| Model | DeepSeek V4.1 Flash 1214 ADS (reasoning max) via Capy, 208 turn + 1 turn tambahan model `openai/gpt-5.6-luna` |
-| Total token | **41.959.068 token** (209 turn) |
-| Rincian token | `uncached_input` 601.947 · `cache_read` 41.053.568 · `output` 303.553 · `reasoning` 161.715 |
+| Mulai – snapshot | 29 Des 2026 15:37 WITA → 16:53 WITA (**± 1 jam 16 menit**) |
+| Model | DeepSeek V4.1 Flash 1214 ADS (reasoning max) via Capy, 221 turn + 1 turn tambahan model `openai/gpt-5.6-luna` |
+| Total token | **44.920.594 token** (222 turn) |
+| Rincian token | `uncached_input` 633.843 · `cache_read` 43.965.440 · `output` 321.311 · `reasoning` 167.764 |
 | Biaya tercatat | **$0,00** (rute `no_charge` di lingkungan Capy saat pengerjaan) |
 
 Angka di atas diambil langsung dari metadata usage thread Capy saat rilis disusun; nilai akhir bisa sedikit bertambah setelah rilis dibuat.
