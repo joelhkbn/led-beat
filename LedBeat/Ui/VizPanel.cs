@@ -71,10 +71,10 @@ public sealed class VizPanel : Control
                 new RectangleF(42f, 0, 100f, Height), sf);
         }
 
-        int segments = 28;
         float segX = 148f;
         float segRight = Width - 118f;
         float gap = 3f;
+        int segments = Math.Clamp((int)Math.Round((segRight - segX + gap) / 12.64f), 28, 140);
         float segW = Math.Max(3f, (segRight - segX - gap * (segments - 1)) / segments);
         float segH = 16f;
         float segY = cy - segH / 2f;

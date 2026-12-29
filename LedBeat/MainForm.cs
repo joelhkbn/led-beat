@@ -53,6 +53,11 @@ public sealed class MainForm : Form
     private ThemedButton _btnStart, _btnStop, _btnTest, _btnDiag;
     private VizPanel _viz;
     private HintLabel _lblModeHint, _lblManualHint;
+    private GlassCard _cardAudio, _cardMode, _cardSettings, _cardManual;
+    private Label _lblPreset, _lblFooter, _lblCreator;
+    private Divider _divMode, _divManual;
+    private MiniEq _miniEq;
+    private bool _resizing;
     private ToolTip _refreshTip;
     private ToggleSwitch _chkAutostart;
     private ThemedButton _btnGuide;
@@ -135,8 +140,8 @@ public sealed class MainForm : Form
         _preview = preview;
         Text = "LED Beat — Lampu Keyboard Mengikuti Irama Lagu";
         ClientSize = new Size(660, 866);
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MaximizeBox = true;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(8, 12, 22);
         ForeColor = Theme.TextMain;
@@ -156,6 +161,13 @@ public sealed class MainForm : Form
         Load += MainForm_Load;
         FormClosing += MainForm_FormClosing;
         Shown += MainForm_Shown;
+        ResizeBegin += (_, _) => _resizing = true;
+        ResizeEnd += (_, _) =>
+        {
+            _resizing = false;
+            RebuildBackground();
+            Invalidate();
+        };
         Resize += (_, _) =>
         {
             if (WindowState == FormWindowState.Minimized)
@@ -163,7 +175,9 @@ public sealed class MainForm : Form
                 BeginInvoke(new Action(HideToTray));
                 return;
             }
-            RebuildBackground();
+            if (WindowState != FormWindowState.Normal) _resizing = false;
+            LayoutUi();
+            if (!_resizing) RebuildBackground();
             Invalidate();
         };
     }
@@ -685,7 +699,7 @@ public sealed class MainForm : Form
         };
         Controls.Add(_lblStatus);
 
-        var lblFooter = new Label
+        _lblFooter = new Label
         {
             Text = "Kontrol LED: ITE IT5570E via PawnIO (DCR1 0x1803 / GPCRA1 0x1611) • Saat berhenti/keluar, state lampu dipulihkan.",
             Font = Theme.MakeText(7.8f),
@@ -694,9 +708,9 @@ public sealed class MainForm : Form
             Location = new Point(24, 824),
             Size = new Size(462, 30)
         };
-        Controls.Add(lblFooter);
+        Controls.Add(_lblFooter);
 
-        var lblCreator = new Label
+        _lblCreator = new Label
         {
             Text = "Dibuat oleh Joel Hukubun",
             Font = Theme.MakeSemibold(9f),
@@ -706,12 +720,13 @@ public sealed class MainForm : Form
             Size = new Size(148, 22),
             TextAlign = ContentAlignment.MiddleRight
         };
-        Controls.Add(lblCreator);
+        Controls.Add(_lblCreator);
+        LayoutUi();
     }
 
     private void BuildAudioCard()
     {
-        var card = new GlassCard
+        _cardAudio = new GlassCard
         {
             Number = "1.",
             Title = "Sumber Audio",
@@ -719,9 +734,10 @@ public sealed class MainForm : Form
             Location = new Point(20, 112),
             Size = new Size(620, 100)
         };
+        var card = _cardAudio;
         Controls.Add(card);
 
-        card.Controls.Add(new Label
+        _lblPreset = new Label
         {
             Text = "Preset:",
             Font = Theme.MakeText(8.5f),
@@ -729,7 +745,8 @@ public sealed class MainForm : Form
             BackColor = Color.Transparent,
             Location = new Point(286, 19),
             Size = new Size(46, 18)
-        });
+        };
+        card.Controls.Add(_lblPreset);
 
         _cmbPreset = new ThemedComboBox
         {
@@ -782,17 +799,17 @@ public sealed class MainForm : Form
         _refreshTip = new ToolTip();
         _refreshTip.SetToolTip(_btnRefresh, "Muat ulang daftar perangkat audio");
 
-        var eq = new MiniEq
+        _miniEq = new MiniEq
         {
             Location = new Point(582, 56),
             Size = new Size(22, 24)
         };
-        card.Controls.Add(eq);
+        card.Controls.Add(_miniEq);
     }
 
     private void BuildModeCard()
     {
-        var card = new GlassCard
+        _cardMode = new GlassCard
         {
             Number = "2.",
             Title = "Mode",
@@ -800,6 +817,7 @@ public sealed class MainForm : Form
             Location = new Point(20, 224),
             Size = new Size(620, 124)
         };
+        var card = _cardMode;
         Controls.Add(card);
 
         card.Controls.Add(new Label
@@ -846,7 +864,8 @@ public sealed class MainForm : Form
         };
         card.Controls.Add(_cmbIdle);
 
-        card.Controls.Add(new Divider { Location = new Point(332, 42), Size = new Size(1, 68) });
+        _divMode = new Divider { Location = new Point(332, 42), Size = new Size(1, 68) };
+        card.Controls.Add(_divMode);
 
         _lblModeHint = new HintLabel
         {
@@ -859,7 +878,7 @@ public sealed class MainForm : Form
 
     private void BuildSettingsCard()
     {
-        var card = new GlassCard
+        _cardSettings = new GlassCard
         {
             Number = "3.",
             Title = "Pengaturan Beat / Pulsa",
@@ -867,6 +886,7 @@ public sealed class MainForm : Form
             Location = new Point(20, 360),
             Size = new Size(620, 176)
         };
+        var card = _cardSettings;
         Controls.Add(card);
 
         AddSettingRow(card, 42, IconType.Wave, "Sensitivitas", 12, 40, 18, "1.8×",
@@ -948,7 +968,7 @@ public sealed class MainForm : Form
 
     private void BuildManualCard()
     {
-        var card = new GlassCard
+        _cardManual = new GlassCard
         {
             Number = "4.",
             Title = "Kontrol Manual",
@@ -956,6 +976,7 @@ public sealed class MainForm : Form
             Location = new Point(20, 548),
             Size = new Size(620, 124)
         };
+        var card = _cardManual;
         Controls.Add(card);
 
         card.Controls.Add(new Label
@@ -1016,7 +1037,8 @@ public sealed class MainForm : Form
         _btnHigh.Click += (_, _) => SetManualSlider(100);
         card.Controls.Add(_btnHigh);
 
-        card.Controls.Add(new Divider { Location = new Point(414, 78), Size = new Size(1, 38) });
+        _divManual = new Divider { Location = new Point(414, 78), Size = new Size(1, 38) };
+        card.Controls.Add(_divManual);
 
         _lblManualHint = new HintLabel
         {
@@ -1025,6 +1047,111 @@ public sealed class MainForm : Form
             Text = "Geser slider / klik tombol untuk langsung mengubah."
         };
         card.Controls.Add(_lblManualHint);
+    }
+
+    private void LayoutUi()
+    {
+        if (_cardAudio == null || _cardMode == null || _cardSettings == null || _cardManual == null ||
+            _btnGuide == null || _btnUpdate == null || _btnOptions == null || _chkAutostart == null ||
+            _btnStart == null || _viz == null || _lblEc == null || _lblStatus == null ||
+            _lblFooter == null || _lblCreator == null)
+            return;
+
+        int w = ClientSize.Width;
+        int h = ClientSize.Height;
+        if (w <= 0 || h <= 0) return;
+
+        const int side = 20;
+        int cardW = Math.Max(200, w - side * 2);
+
+        _btnGuide.Location = new Point(w - 24 - _btnGuide.Width, 16);
+        _btnOptions.Location = new Point(_btnGuide.Left - 8 - _btnOptions.Width, 16);
+        _chkAutostart.Location = new Point(_btnOptions.Left - 6 - _chkAutostart.Width, 17);
+        _btnUpdate.Location = new Point(_chkAutostart.Left - 6 - _btnUpdate.Width, 16);
+
+        _lblEc.Location = new Point(24, 86);
+        _lblEc.Size = new Size(Math.Max(80, w - 48), 20);
+
+        int extra = Math.Max(0, h - 866);
+        int gapExtra = extra / 6;
+        int rem = extra % 6;
+        int[] adds = new int[6];
+        for (int i = 0; i < 6; i++) adds[i] = gapExtra + (i < rem ? 1 : 0);
+
+        int y1 = 112;
+        int y2 = y1 + 100 + 12 + adds[0];
+        int y3 = y2 + 124 + 12 + adds[1];
+        int y4 = y3 + 176 + 12 + adds[2];
+        int yViz = y4 + 124 + 12 + adds[3];
+        int yButtons = yViz + 46 + 12 + adds[4];
+        int yStatus = yButtons + 42 + 12 + adds[5];
+        int yFooter = yStatus + 22 + 6;
+
+        _cardAudio.Location = new Point(side, y1);
+        _cardAudio.Size = new Size(cardW, 100);
+        _cardMode.Location = new Point(side, y2);
+        _cardMode.Size = new Size(cardW, 124);
+        _cardSettings.Location = new Point(side, y3);
+        _cardSettings.Size = new Size(cardW, 176);
+        _cardManual.Location = new Point(side, y4);
+        _cardManual.Size = new Size(cardW, 124);
+
+        _viz.Location = new Point(side, yViz);
+        _viz.Size = new Size(cardW, 46);
+
+        const int btnGap = 12;
+        int btnW = (cardW - btnGap * 3) / 4;
+        _btnStart.SetBounds(side, yButtons, btnW, 42);
+        _btnStop.SetBounds(side + btnW + btnGap, yButtons, btnW, 42);
+        _btnTest.SetBounds(side + (btnW + btnGap) * 2, yButtons, btnW, 42);
+        _btnDiag.SetBounds(side + (btnW + btnGap) * 3, yButtons, cardW - (btnW + btnGap) * 3, 42);
+
+        _lblStatus.Location = new Point(24, yStatus);
+        _lblStatus.Size = new Size(Math.Max(80, w - 48), 22);
+
+        _lblCreator.Location = new Point(w - 24 - _lblCreator.Width, yFooter);
+        _lblFooter.Location = new Point(24, yFooter);
+        _lblFooter.Size = new Size(Math.Max(80, _lblCreator.Left - 2 - 24), 30);
+
+        int aw = _cardAudio.Width;
+        _btnDelPreset.Location = new Point(aw - 18 - _btnDelPreset.Width, 11);
+        _btnSavePreset.Location = new Point(_btnDelPreset.Left - 6 - _btnSavePreset.Width, 11);
+        _cmbPreset.Location = new Point(_btnSavePreset.Left - 6 - _cmbPreset.Width, 12);
+        _lblPreset.Location = new Point(_cmbPreset.Left - _lblPreset.Width, 19);
+        _miniEq.Location = new Point(aw - 16 - _miniEq.Width, 56);
+        _btnRefresh.Location = new Point(_miniEq.Left - 12 - _btnRefresh.Width, 53);
+        _cmbDevice.Location = new Point(16, 50);
+        _cmbDevice.Size = new Size(Math.Max(120, _btnRefresh.Left - 6 - 16), 34);
+
+        int mw = _cardMode.Width;
+        _divMode.Location = new Point(332, 42);
+        _lblModeHint.Location = new Point(346, 44);
+        _lblModeHint.Size = new Size(Math.Max(80, mw - 346 - 16), 46);
+
+        int sw = _cardSettings.Width;
+        int badgeX = sw - 18 - _lblSens.Width;
+        int trackW = Math.Max(80, badgeX - 12 - _trkSens.Left);
+        _trkSens.Size = new Size(trackW, 28);
+        _trkFade.Size = new Size(trackW, 28);
+        _trkInterval.Size = new Size(trackW, 28);
+        _trkBright.Size = new Size(trackW, 28);
+        _lblSens.Location = new Point(badgeX, 44);
+        _lblFade.Location = new Point(badgeX, 77);
+        _lblInterval.Location = new Point(badgeX, 110);
+        _lblBright.Location = new Point(badgeX, 143);
+
+        int mw4 = _cardManual.Width;
+        int badge4X = mw4 - 18 - _lblManual.Width;
+        _lblManual.Location = new Point(badge4X, 43);
+        _trkManual.Size = new Size(Math.Max(80, badge4X - 12 - _trkManual.Left), 28);
+        int manualBtnW = mw4 >= 620 ? 120 : 110;
+        _btnOff.SetBounds(24, 80, manualBtnW, 34);
+        _btnDim.SetBounds(24 + manualBtnW + 10, 80, manualBtnW, 34);
+        _btnHigh.SetBounds(24 + (manualBtnW + 10) * 2, 80, manualBtnW, 34);
+        int manualDivX = 24 + (manualBtnW + 10) * 3;
+        _divManual.Location = new Point(manualDivX, 78);
+        _lblManualHint.Location = new Point(manualDivX + 12, 78);
+        _lblManualHint.Size = new Size(Math.Max(80, mw4 - (manualDivX + 12) - 10), 38);
     }
 
     private void RebuildBackground()
@@ -1129,9 +1256,16 @@ public sealed class MainForm : Form
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         if (_bgCache != null)
-            e.Graphics.DrawImageUnscaled(_bgCache, 0, 0);
+        {
+            if (_bgCache.Width == ClientSize.Width && _bgCache.Height == ClientSize.Height)
+                e.Graphics.DrawImageUnscaled(_bgCache, 0, 0);
+            else
+                e.Graphics.DrawImage(_bgCache, 0, 0, ClientSize.Width, ClientSize.Height);
+        }
         else
+        {
             base.OnPaintBackground(e);
+        }
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1188,6 +1322,8 @@ public sealed class MainForm : Form
 
     private void MainForm_Load(object sender, EventArgs e)
     {
+        MinimumSize = SizeFromClientSize(new Size(620, 866));
+        LayoutUi();
         RebuildBackground();
         _settings = AppSettings.Load();
 
