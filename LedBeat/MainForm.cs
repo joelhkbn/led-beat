@@ -26,6 +26,7 @@ public sealed class MainForm : Form
     private bool _suppressModeChange;
     private int _modeIndex; // 0 = Beat, 1 = Pulse, 2 = Manual
     private Bitmap _bgCache;
+    private Bitmap _headerStrip;
 
     // audio-thread shared settings
     private int _fadeMs = 250;
@@ -58,6 +59,12 @@ public sealed class MainForm : Form
     private Divider _divMode, _divManual;
     private MiniEq _miniEq;
     private bool _resizing;
+    private Bitmap _dragSnapshot;
+    private IntPtr _dragHBitmap;
+    private Size _dragStartSize;
+    private bool _dragPreviewActive;
+    private List<Control> _dragHidden;
+    private int _layoutW = -1, _layoutH = -1;
     private ToolTip _refreshTip;
     private ToggleSwitch _chkAutostart;
     private ThemedButton _btnGuide;
@@ -73,6 +80,7 @@ public sealed class MainForm : Form
     private ToolTip _updateTip;
     private ThemedButton _btnOptions;
     private ToolTip _optionsTip;
+    private WindowButton _btnMin, _btnMax, _btnClose;
     private IntPtr _displayNotifyHandle;
     private bool _sessionNotifyRegistered;
     private bool _blockLock;
@@ -95,6 +103,23 @@ public sealed class MainForm : Form
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint flags);
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")]
+    private static extern int SetStretchBltMode(IntPtr hdc, int mode);
+    [DllImport("gdi32.dll")]
+    private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr prev);
+    [DllImport("gdi32.dll")]
+    private static extern bool StretchBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest,
+        IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, uint rop);
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]
@@ -140,8 +165,10 @@ public sealed class MainForm : Form
         _preview = preview;
         Text = "LED Beat — Lampu Keyboard Mengikuti Irama Lagu";
         ClientSize = new Size(660, 866);
-        FormBorderStyle = FormBorderStyle.Sizable;
+        MinimumSize = new Size(640, 866);
+        FormBorderStyle = FormBorderStyle.None;
         MaximizeBox = true;
+        MinimizeBox = true;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(8, 12, 22);
         ForeColor = Theme.TextMain;
@@ -155,19 +182,15 @@ public sealed class MainForm : Form
         Icon appIcon = SystemIcons.Application;
         try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application; } catch { }
         Icon = appIcon;
+        WindowChrome.ApplyDarkTitleBar(this);
         InitTrayIcon(appIcon);
 
         BuildUi();
         Load += MainForm_Load;
         FormClosing += MainForm_FormClosing;
         Shown += MainForm_Shown;
-        ResizeBegin += (_, _) => _resizing = true;
-        ResizeEnd += (_, _) =>
-        {
-            _resizing = false;
-            RebuildBackground();
-            Invalidate();
-        };
+        ResizeBegin += (_, _) => BeginInteractiveResize();
+        ResizeEnd += (_, _) => EndInteractiveResize();
         Resize += (_, _) =>
         {
             if (WindowState == FormWindowState.Minimized)
@@ -175,11 +198,54 @@ public sealed class MainForm : Form
                 BeginInvoke(new Action(HideToTray));
                 return;
             }
+            if (_dragPreviewActive ||
+                (_resizing && _dragSnapshot != null && ClientSize != _dragStartSize))
+            {
+                ActivateDragPreview();
+                Invalidate();
+                return;
+            }
             if (WindowState != FormWindowState.Normal) _resizing = false;
+            UpdateWindowButtons();
             LayoutUi();
             if (!_resizing) RebuildBackground();
             Invalidate();
         };
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ClassStyle |= 0x00020000;
+            return cp;
+        }
+    }
+
+    private void ToggleMaximize()
+    {
+        if (WindowState == FormWindowState.Maximized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
+        else
+        {
+            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+            WindowState = FormWindowState.Maximized;
+        }
+        UpdateWindowButtons();
+    }
+
+    private void UpdateWindowButtons()
+    {
+        if (_btnMax == null) return;
+        var kind = WindowState == FormWindowState.Maximized ? WindowButtonKind.Restore : WindowButtonKind.Maximize;
+        if (_btnMax.Kind != kind)
+        {
+            _btnMax.Kind = kind;
+            _btnMax.Invalidate();
+        }
     }
 
     private void InitTrayIcon(Icon appIcon)
@@ -391,6 +457,47 @@ public sealed class MainForm : Form
         {
             RestoreFromTray();
             return;
+        }
+        if (m.Msg == 0x0084)
+        {
+            base.WndProc(ref m);
+            if ((int)m.Result == 1 && WindowState != FormWindowState.Minimized)
+            {
+                long lp = m.LParam.ToInt64();
+                int sx = (short)(lp & 0xFFFF);
+                int sy = (short)((lp >> 16) & 0xFFFF);
+                Point p = PointToClient(new Point(sx, sy));
+                if (WindowState == FormWindowState.Normal)
+                {
+                    const int edge = 7;
+                    bool left = p.X < edge;
+                    bool right = p.X >= ClientSize.Width - edge;
+                    bool top = p.Y < edge;
+                    bool bottom = p.Y >= ClientSize.Height - edge;
+                    if (left && top) m.Result = (IntPtr)13;
+                    else if (right && top) m.Result = (IntPtr)14;
+                    else if (left && bottom) m.Result = (IntPtr)16;
+                    else if (right && bottom) m.Result = (IntPtr)17;
+                    else if (left) m.Result = (IntPtr)10;
+                    else if (right) m.Result = (IntPtr)11;
+                    else if (top) m.Result = (IntPtr)12;
+                    else if (bottom) m.Result = (IntPtr)15;
+                    else if (p.Y < 82) m.Result = (IntPtr)2;
+                }
+                else if (WindowState == FormWindowState.Maximized && p.Y < 82)
+                {
+                    m.Result = (IntPtr)2;
+                }
+            }
+            return;
+        }
+        if (m.Msg == 0x00A3)
+        {
+            if (m.WParam.ToInt32() == 2)
+            {
+                ToggleMaximize();
+                return;
+            }
         }
         if (m.Msg == 0x0312)
         {
@@ -626,6 +733,22 @@ public sealed class MainForm : Form
         _optionsTip.SetToolTip(_btnOptions, "Opsi: mulai diminimalkan, auto-off, hotkey");
         _btnOptions.Click += (_, _) => ShowOptionsDialog();
         Controls.Add(_btnOptions);
+
+        var windowTip = new ToolTip();
+        _btnMin = new WindowButton { Kind = WindowButtonKind.Minimize };
+        _btnMin.Click += (_, _) => HideToTray();
+        windowTip.SetToolTip(_btnMin, "Sembunyikan ke tray");
+        Controls.Add(_btnMin);
+
+        _btnMax = new WindowButton { Kind = WindowButtonKind.Maximize };
+        _btnMax.Click += (_, _) => ToggleMaximize();
+        windowTip.SetToolTip(_btnMax, "Maximize / restore");
+        Controls.Add(_btnMax);
+
+        _btnClose = new WindowButton { Kind = WindowButtonKind.Close };
+        _btnClose.Click += (_, _) => Close();
+        windowTip.SetToolTip(_btnClose, "Keluar");
+        Controls.Add(_btnClose);
 
         _lblEc = new StatusLine
         {
@@ -1049,25 +1172,149 @@ public sealed class MainForm : Form
         card.Controls.Add(_lblManualHint);
     }
 
+    private void BeginInteractiveResize()
+    {
+        _resizing = true;
+        _dragStartSize = ClientSize;
+        ReleaseDragSnapshot();
+        try
+        {
+            if (IsHandleCreated && Visible && ClientSize.Width > 0 && ClientSize.Height > 0)
+            {
+                var bmp = new Bitmap(ClientSize.Width, ClientSize.Height);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    Point origin = PointToScreen(Point.Empty);
+                    g.CopyFromScreen(origin.X, origin.Y, 0, 0, ClientSize, CopyPixelOperation.SourceCopy);
+                }
+                _dragSnapshot = bmp;
+            }
+        }
+        catch
+        {
+            _dragSnapshot?.Dispose();
+            _dragSnapshot = null;
+        }
+        if (_dragSnapshot == null)
+        {
+            try
+            {
+                int winW = Math.Max(1, Width);
+                int winH = Math.Max(1, Height);
+                Point clientOrigin = PointToScreen(Point.Empty);
+                int ox = Math.Clamp(clientOrigin.X - Left, 0, winW - 1);
+                int oy = Math.Clamp(clientOrigin.Y - Top, 0, winH - 1);
+                using var full = new Bitmap(winW, winH);
+                bool ok;
+                using (var g = Graphics.FromImage(full))
+                {
+                    IntPtr hdc = g.GetHdc();
+                    ok = PrintWindow(Handle, hdc, 2);
+                    g.ReleaseHdc(hdc);
+                }
+                if (ok)
+                {
+                    int cw = Math.Min(ClientSize.Width, winW - ox);
+                    int ch = Math.Min(ClientSize.Height, winH - oy);
+                    if (cw > 0 && ch > 0)
+                        _dragSnapshot = full.Clone(new Rectangle(ox, oy, cw, ch), full.PixelFormat);
+                }
+            }
+            catch
+            {
+                _dragSnapshot?.Dispose();
+                _dragSnapshot = null;
+            }
+        }
+        if (_dragSnapshot != null)
+        {
+            try { _dragHBitmap = _dragSnapshot.GetHbitmap(); }
+            catch { _dragHBitmap = IntPtr.Zero; }
+        }
+    }
+
+    private void ReleaseDragSnapshot()
+    {
+        if (_dragHBitmap != IntPtr.Zero)
+        {
+            try { DeleteObject(_dragHBitmap); } catch { }
+            _dragHBitmap = IntPtr.Zero;
+        }
+        _dragSnapshot?.Dispose();
+        _dragSnapshot = null;
+    }
+
+    private void ActivateDragPreview()
+    {
+        if (_dragPreviewActive) return;
+        _dragPreviewActive = true;
+        _dragHidden ??= new List<Control>();
+        _dragHidden.Clear();
+        SuspendLayout();
+        foreach (Control c in Controls)
+        {
+            if (c.Visible)
+            {
+                _dragHidden.Add(c);
+                c.Visible = false;
+            }
+        }
+    }
+
+    private void EndInteractiveResize()
+    {
+        _resizing = false;
+        bool wasPreview = _dragPreviewActive;
+        _dragPreviewActive = false;
+        ReleaseDragSnapshot();
+        if (wasPreview)
+        {
+            if (_dragHidden != null)
+            {
+                foreach (var c in _dragHidden)
+                    if (!c.IsDisposed) c.Visible = true;
+                _dragHidden.Clear();
+            }
+            ResumeLayout(false);
+            LayoutUi();
+            RebuildBackground();
+            Invalidate();
+        }
+        else if (ClientSize != _dragStartSize)
+        {
+            LayoutUi();
+            RebuildBackground();
+            Invalidate();
+        }
+    }
+
     private void LayoutUi()
     {
         if (_cardAudio == null || _cardMode == null || _cardSettings == null || _cardManual == null ||
             _btnGuide == null || _btnUpdate == null || _btnOptions == null || _chkAutostart == null ||
             _btnStart == null || _viz == null || _lblEc == null || _lblStatus == null ||
-            _lblFooter == null || _lblCreator == null)
+            _lblFooter == null || _lblCreator == null || _btnMin == null || _btnMax == null || _btnClose == null)
             return;
 
         int w = ClientSize.Width;
         int h = ClientSize.Height;
         if (w <= 0 || h <= 0) return;
+        if (w == _layoutW && h == _layoutH) return;
+        _layoutW = w;
+        _layoutH = h;
+        SuspendLayout();
 
         const int side = 20;
         int cardW = Math.Max(200, w - side * 2);
 
-        _btnGuide.Location = new Point(w - 24 - _btnGuide.Width, 16);
-        _btnOptions.Location = new Point(_btnGuide.Left - 8 - _btnOptions.Width, 16);
-        _chkAutostart.Location = new Point(_btnOptions.Left - 6 - _chkAutostart.Width, 17);
-        _btnUpdate.Location = new Point(_chkAutostart.Left - 6 - _btnUpdate.Width, 16);
+        _btnClose.Location = new Point(w - 10 - _btnClose.Width, 8);
+        _btnMax.Location = new Point(_btnClose.Left - _btnMax.Width - 2, 8);
+        _btnMin.Location = new Point(_btnMax.Left - _btnMin.Width - 2, 8);
+
+        _btnGuide.Location = new Point(w - 24 - _btnGuide.Width, 44);
+        _btnOptions.Location = new Point(_btnGuide.Left - 8 - _btnOptions.Width, 44);
+        _chkAutostart.Location = new Point(_btnOptions.Left - 6 - _chkAutostart.Width, 45);
+        _btnUpdate.Location = new Point(_chkAutostart.Left - 6 - _btnUpdate.Width, 44);
 
         _lblEc.Location = new Point(24, 86);
         _lblEc.Size = new Size(Math.Max(80, w - 48), 20);
@@ -1152,6 +1399,7 @@ public sealed class MainForm : Form
         _divManual.Location = new Point(manualDivX, 78);
         _lblManualHint.Location = new Point(manualDivX + 12, 78);
         _lblManualHint.Size = new Size(Math.Max(80, mw4 - (manualDivX + 12) - 10), 38);
+        ResumeLayout(false);
     }
 
     private void RebuildBackground()
@@ -1250,11 +1498,57 @@ public sealed class MainForm : Form
             g.FillRectangle(bottomShade, bottomRect);
         }
 
+        DrawHeader(g);
         return bmp;
+    }
+
+    private void EnsureHeaderStrip()
+    {
+        if (_headerStrip != null) return;
+        var bmp = new Bitmap(420, 92);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.FromArgb(8, 12, 22));
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            DrawHeader(g);
+        }
+        _headerStrip = bmp;
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
+        if (_dragPreviewActive && _dragHBitmap != IntPtr.Zero && _dragSnapshot != null)
+        {
+            IntPtr target = e.Graphics.GetHdc();
+            try
+            {
+                IntPtr mem = CreateCompatibleDC(target);
+                if (mem != IntPtr.Zero)
+                {
+                    IntPtr old = SelectObject(mem, _dragHBitmap);
+                    SetStretchBltMode(mem, 4);
+                    SetBrushOrgEx(mem, 0, 0, IntPtr.Zero);
+                    StretchBlt(target, 0, 0, ClientSize.Width, ClientSize.Height,
+                        mem, 0, 0, _dragSnapshot.Width, _dragSnapshot.Height, 0x00CC0020);
+                    SelectObject(mem, old);
+                    DeleteDC(mem);
+                }
+            }
+            finally
+            {
+                e.Graphics.ReleaseHdc(target);
+            }
+            return;
+        }
+        if (_resizing)
+        {
+            e.Graphics.Clear(Color.FromArgb(8, 12, 22));
+            EnsureHeaderStrip();
+            if (e.ClipRectangle.IntersectsWith(new Rectangle(0, 0, _headerStrip.Width, _headerStrip.Height)))
+                e.Graphics.DrawImageUnscaled(_headerStrip, 0, 0);
+            return;
+        }
         if (_bgCache != null)
         {
             if (_bgCache.Width == ClientSize.Width && _bgCache.Height == ClientSize.Height)
@@ -1268,9 +1562,8 @@ public sealed class MainForm : Form
         }
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    private static void DrawHeader(Graphics g)
     {
-        var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
@@ -1322,7 +1615,7 @@ public sealed class MainForm : Form
 
     private void MainForm_Load(object sender, EventArgs e)
     {
-        MinimumSize = SizeFromClientSize(new Size(620, 866));
+        MaximizedBounds = Screen.FromControl(this).WorkingArea;
         LayoutUi();
         RebuildBackground();
         _settings = AppSettings.Load();
@@ -2230,6 +2523,9 @@ public sealed class MainForm : Form
         _trayMenu?.Dispose();
         _trayMenu = null;
         _bgCache?.Dispose();
+        _headerStrip?.Dispose();
+        _headerStrip = null;
+        ReleaseDragSnapshot();
     }
 }
 

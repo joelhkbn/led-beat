@@ -5,6 +5,8 @@ namespace LedBeat.Ui;
 
 public sealed class GlassCard : Control
 {
+    private Bitmap _cache;
+
     public string Number { get; set; } = "";
     public string Title { get; set; } = "";
     public IconType Icon { get; set; } = IconType.None;
@@ -22,9 +24,21 @@ public sealed class GlassCard : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
+        if (Width <= 0 || Height <= 0) return;
+        if (_cache == null || _cache.Width != Width || _cache.Height != Height)
+        {
+            _cache?.Dispose();
+            _cache = new Bitmap(Width, Height);
+            using var cg = Graphics.FromImage(_cache);
+            DrawCard(cg);
+        }
+        e.Graphics.DrawImageUnscaled(_cache, 0, 0);
+    }
+
+    private void DrawCard(Graphics g)
+    {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         float radius = 15f;
 
@@ -76,5 +90,15 @@ public sealed class GlassCard : Control
             var titleSize = g.MeasureString(Title, titleFont);
             g.DrawString(Title, titleFont, titleBrush, x, cy - titleSize.Height / 2f);
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _cache?.Dispose();
+            _cache = null;
+        }
+        base.Dispose(disposing);
     }
 }

@@ -5,7 +5,8 @@ namespace LedBeat.Ui;
 public enum IconType
 {
     None, Headphone, Link, Pause, Gear, Wave, Sliders, Touch, Clock, Bracket, Sun,
-    Bars, Bulb, Info, Check, Play, Stop, Save, Trash, ChevronDown, Refresh
+    Bars, Bulb, Info, Check, Play, Stop, Save, Trash, ChevronDown, Refresh,
+    Minimize, Maximize, Restore, Close
 }
 
 public static class Theme
@@ -275,6 +276,30 @@ public static class Theme
                 float ay = cy + (float)Math.Sin(-40.0 * Math.PI / 180.0) * H(0.34f);
                 g.DrawLine(pen, ax, ay, ax - W(0.02f), ay + H(0.20f));
                 g.DrawLine(pen, ax, ay, ax + W(0.18f), ay + H(0.02f));
+                break;
+
+            case IconType.Minimize:
+                g.DrawLine(pen, X(0.20f), Y(0.58f), X(0.80f), Y(0.58f));
+                break;
+
+            case IconType.Maximize:
+                g.DrawRectangle(pen, X(0.24f), Y(0.24f), W(0.52f), H(0.52f));
+                break;
+
+            case IconType.Restore:
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(X(0.34f), Y(0.66f)),
+                    new PointF(X(0.34f), Y(0.20f)),
+                    new PointF(X(0.80f), Y(0.20f)),
+                    new PointF(X(0.80f), Y(0.66f))
+                });
+                g.DrawRectangle(pen, X(0.20f), Y(0.34f), W(0.46f), H(0.46f));
+                break;
+
+            case IconType.Close:
+                g.DrawLine(pen, X(0.24f), Y(0.26f), X(0.76f), Y(0.74f));
+                g.DrawLine(pen, X(0.76f), Y(0.26f), X(0.24f), Y(0.74f));
                 break;
         }
 

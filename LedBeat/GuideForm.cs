@@ -122,6 +122,7 @@ public sealed class GuideForm : Form
         };
         _btnClose.Click += (_, _) => Close();
         Controls.Add(_btnClose);
+        WindowChrome.ApplyDarkTitleBar(this);
         KeyPreview = true;
         KeyDown += (_, e) =>
         {

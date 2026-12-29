@@ -76,6 +76,7 @@ public sealed class PromptForm : Form
         AcceptButton = ok;
         CancelButton = cancel;
         _txt.SelectAll();
+        WindowChrome.ApplyDarkTitleBar(this);
     }
 
     public static string ShowDialog(IWin32Window owner, string title, string prompt, string initial)

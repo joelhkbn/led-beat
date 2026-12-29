@@ -140,6 +140,7 @@ public sealed class OptionsForm : Form
         _btnSave.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
         Controls.Add(_btnSave);
 
+        WindowChrome.ApplyDarkTitleBar(this);
         KeyPreview = true;
         KeyDown += (_, e) =>
         {

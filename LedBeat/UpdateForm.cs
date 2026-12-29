@@ -115,6 +115,7 @@ public sealed class UpdateForm : Form
         _btnNow.Click += (_, _) => { Accepted = true; DialogResult = DialogResult.OK; Close(); };
         Controls.Add(_btnNow);
 
+        WindowChrome.ApplyDarkTitleBar(this);
         KeyPreview = true;
         KeyDown += (_, e) =>
         {
