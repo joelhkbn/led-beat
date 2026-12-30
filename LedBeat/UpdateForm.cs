@@ -9,12 +9,13 @@ public sealed class UpdateForm : Form
 {
     private readonly ThemedButton _btnNow;
     private readonly ThemedButton _btnLater;
+    private readonly List<(Control Control, Rectangle Logical)> _layout = new();
     public bool Accepted { get; private set; }
 
     private UpdateForm(UpdateInfo info, string currentVersion)
     {
+        AutoScaleMode = AutoScaleMode.None;
         Text = "Update LED Beat";
-        ClientSize = new Size(560, 430);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -29,37 +30,31 @@ public sealed class UpdateForm : Form
                  ControlStyles.UserPaint |
                  ControlStyles.ResizeRedraw, true);
 
-        Controls.Add(new Label
+        AddAt(new Label
         {
             Text = "Update Tersedia",
-            Font = new Font(Theme.FontDisplay, 21f, FontStyle.Regular),
+            Font = Theme.MakeDisplay(21f),
             ForeColor = Theme.TextMain,
-            BackColor = Color.Transparent,
-            Location = new Point(22, 16),
-            Size = new Size(510, 38)
-        });
+            BackColor = Color.Transparent
+        }, 22, 16, 510, 38);
 
-        Controls.Add(new Label
+        AddAt(new Label
         {
             Text = $"LED Beat v{info.VersionText} sudah tersedia. Kamu memakai v{currentVersion}.",
             Font = Theme.MakeSemibold(10.5f),
             ForeColor = Theme.TextMain,
-            BackColor = Color.Transparent,
-            Location = new Point(24, 62),
-            Size = new Size(512, 24)
-        });
+            BackColor = Color.Transparent
+        }, 24, 62, 512, 24);
 
         if (!string.IsNullOrWhiteSpace(info.ReleaseName))
         {
-            Controls.Add(new Label
+            AddAt(new Label
             {
                 Text = info.ReleaseName,
                 Font = Theme.MakeText(9f),
                 ForeColor = Theme.Gold,
-                BackColor = Color.Transparent,
-                Location = new Point(24, 88),
-                Size = new Size(512, 20)
-            });
+                BackColor = Color.Transparent
+            }, 24, 88, 512, 20);
         }
 
         string notes = (info.Body ?? "").Trim();
@@ -76,44 +71,39 @@ public sealed class UpdateForm : Form
             BackColor = Theme.Surface,
             ForeColor = Theme.TextDim,
             Font = Theme.MakeText(8.8f),
-            Location = new Point(24, 116),
-            Size = new Size(512, 224),
             TabStop = false
         };
-        Controls.Add(txt);
+        AddAt(txt, 24, 116, 512, 224);
 
-        var lblNote = new Label
+        AddAt(new Label
         {
             Text = "Aplikasi akan menutup sebentar, mengganti file, lalu terbuka lagi otomatis.",
             Font = Theme.MakeText(8f),
             ForeColor = Theme.TextMuted,
-            BackColor = Color.Transparent,
-            Location = new Point(24, 368),
-            Size = new Size(240, 34)
-        };
-        Controls.Add(lblNote);
+            BackColor = Color.Transparent
+        }, 24, 368, 240, 34);
 
         _btnLater = new ThemedButton
         {
             Text = "Nanti",
-            Location = new Point(270, 358),
-            Size = new Size(100, 40),
             Font = Theme.MakeSemibold(9.5f)
         };
         _btnLater.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
-        Controls.Add(_btnLater);
+        AddAt(_btnLater, 270, 358, 100, 40);
 
         _btnNow = new ThemedButton
         {
             Text = "Perbarui Sekarang",
             Icon = IconType.Refresh,
             Style = ButtonStyle.Primary,
-            Location = new Point(378, 358),
-            Size = new Size(158, 40),
             Font = Theme.MakeSemibold(9.5f)
         };
         _btnNow.Click += (_, _) => { Accepted = true; DialogResult = DialogResult.OK; Close(); };
-        Controls.Add(_btnNow);
+        AddAt(_btnNow, 378, 358, 158, 40);
+
+        ApplyDpiLayout();
+        DpiChanged += (_, _) => { ApplyDpiLayout(); Invalidate(true); };
+        Load += (_, _) => ApplyDpiLayout();
 
         WindowChrome.ApplyDarkTitleBar(this);
         KeyPreview = true;
@@ -121,6 +111,19 @@ public sealed class UpdateForm : Form
         {
             if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
         };
+    }
+
+    private void AddAt(Control control, int x, int y, int w, int h)
+    {
+        Controls.Add(control);
+        _layout.Add((control, new Rectangle(x, y, w, h)));
+    }
+
+    private void ApplyDpiLayout()
+    {
+        ClientSize = Theme.Sz(this, 560, 430);
+        foreach (var (control, r) in _layout)
+            control.Bounds = Theme.R(this, r.X, r.Y, r.Width, r.Height);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)

@@ -23,7 +23,7 @@ public sealed class ThemedTrackBar : Control
         BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
         TabStop = true;
-        Size = new Size(280, 44);
+        Size = Theme.Sz(this, 280, 44);
     }
 
     public int Minimum
@@ -51,20 +51,19 @@ public sealed class ThemedTrackBar : Control
         }
     }
 
-    private const float PadX = 11f;
-    private const float TrackCy = 14f;
-
     private float ValueToX(int v)
     {
-        float span = Math.Max(1f, Width - PadX * 2f);
+        float pad = Theme.Sf(this, 11f);
+        float span = Math.Max(1f, Width - pad * 2f);
         float t = _maximum > _minimum ? (v - _minimum) / (float)(_maximum - _minimum) : 0f;
-        return PadX + t * span;
+        return pad + t * span;
     }
 
     private int XToValue(float x)
     {
-        float span = Math.Max(1f, Width - PadX * 2f);
-        float t = Math.Clamp((x - PadX) / span, 0f, 1f);
+        float pad = Theme.Sf(this, 11f);
+        float span = Math.Max(1f, Width - pad * 2f);
+        float t = Math.Clamp((x - pad) / span, 0f, 1f);
         return (int)Math.Round(_minimum + t * (_maximum - _minimum));
     }
 
@@ -72,56 +71,58 @@ public sealed class ThemedTrackBar : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        float s = Theme.ScaleOf(this);
 
-        float cy = TrackCy;
-        float x0 = PadX;
-        float x1 = Width - PadX;
+        float cy = 14f * s;
+        float pad = 11f * s;
+        float x0 = pad;
+        float x1 = Width - pad;
         float thumbX = ValueToX(_value);
 
         using (var bgBrush = new SolidBrush(Enabled ? Color.FromArgb(255, 44, 46, 52) : Color.FromArgb(120, 44, 46, 52)))
-            Theme.FillRound(g, new RectangleF(x0, cy - 2f, x1 - x0, 4f), 2f, bgBrush);
+            Theme.FillRound(g, new RectangleF(x0, cy - 2f * s, x1 - x0, 4f * s), 2f * s, bgBrush);
 
         if (thumbX > x0 + 0.5f)
         {
-            var fillRect = new RectangleF(x0, cy - 2f, thumbX - x0, 4f);
+            var fillRect = new RectangleF(x0, cy - 2f * s, thumbX - x0, 4f * s);
             using (var glow = new SolidBrush(Color.FromArgb(Enabled ? 40 : 16, Theme.Gold)))
-                Theme.FillRound(g, new RectangleF(x0, cy - 4.5f, thumbX - x0, 9f), 4.5f, glow);
+                Theme.FillRound(g, new RectangleF(x0, cy - 4.5f * s, thumbX - x0, 9f * s), 4.5f * s, glow);
             using var fill = new LinearGradientBrush(
-                new RectangleF(x0 - 1f, cy - 3f, Math.Max(2f, x1 - x0 + 2f), 6f),
+                new RectangleF(x0 - 1f * s, cy - 3f * s, Math.Max(2f, x1 - x0 + 2f * s), 6f * s),
                 Color.FromArgb(Enabled ? 255 : 130, 226, 140, 20),
                 Color.FromArgb(Enabled ? 255 : 130, 255, 198, 84),
                 0f);
-            Theme.FillRound(g, fillRect, 2f, fill);
+            Theme.FillRound(g, fillRect, 2f * s, fill);
         }
 
         if (Enabled)
         {
-            int ticks = Math.Clamp((int)Math.Round((x1 - x0) / 15f), 9, 41);
+            int ticks = Math.Clamp((int)Math.Round((x1 - x0) / (15f * s)), 9, 41);
             for (int i = 0; i < ticks; i++)
             {
                 float tx = x0 + (x1 - x0) * i / (ticks - 1);
                 bool major = i == 0 || i == ticks - 1 || i % 4 == 0;
-                float th = major ? 7f : 5f;
+                float th = (major ? 7f : 5f) * s;
                 Color tc = major ? Color.FromArgb(120, 104, 108, 118) : Color.FromArgb(78, 82, 90);
-                using var tickPen = new Pen(tc, 1.1f);
-                g.DrawLine(tickPen, tx, cy + 15f, tx, cy + 15f + th);
+                using var tickPen = new Pen(tc, 1.1f * s);
+                g.DrawLine(tickPen, tx, cy + 15f * s, tx, cy + 15f * s + th);
             }
         }
 
-        float radius = _hover || _dragging ? 10.2f : 9.4f;
+        float radius = (_hover || _dragging ? 10.2f : 9.4f) * s;
         if (Enabled)
         {
             using var glow = new SolidBrush(Color.FromArgb(_dragging ? 70 : 40, Theme.Gold));
-            g.FillEllipse(glow, thumbX - radius - 4f, cy - radius - 4f, (radius + 4f) * 2f, (radius + 4f) * 2f);
+            g.FillEllipse(glow, thumbX - radius - 4f * s, cy - radius - 4f * s, (radius + 4f * s) * 2f, (radius + 4f * s) * 2f);
         }
         var thumbRect = new RectangleF(thumbX - radius, cy - radius, radius * 2f, radius * 2f);
         if (Enabled)
         {
             using (var shadow = new SolidBrush(Color.FromArgb(90, 0, 0, 0)))
-                g.FillEllipse(shadow, thumbRect.X - 0.5f, thumbRect.Y + 1.2f, thumbRect.Width + 1f, thumbRect.Height + 1f);
+                g.FillEllipse(shadow, thumbRect.X - 0.5f * s, thumbRect.Y + 1.2f * s, thumbRect.Width + 1f * s, thumbRect.Height + 1f * s);
 
             using (var thumb = new LinearGradientBrush(
-                new RectangleF(thumbRect.X, thumbRect.Y - 1f, thumbRect.Width, thumbRect.Height + 2f),
+                new RectangleF(thumbRect.X, thumbRect.Y - 1f * s, thumbRect.Width, thumbRect.Height + 2f * s),
                 Color.FromArgb(250, 244, 246, 250),
                 Color.FromArgb(230, 122, 126, 134),
                 90f))
@@ -137,7 +138,7 @@ public sealed class ThemedTrackBar : Control
                 thumb.InterpolationColors = blend;
                 g.FillEllipse(thumb, thumbRect);
             }
-            using (var ring = new Pen(Color.FromArgb(210, 30, 32, 36), 1.1f))
+            using (var ring = new Pen(Color.FromArgb(210, 30, 32, 36), 1.1f * s))
                 g.DrawEllipse(ring, thumbRect);
 
             float innerR = radius * 0.44f;
@@ -148,11 +149,11 @@ public sealed class ThemedTrackBar : Control
                 Color.FromArgb(255, 214, 128, 14),
                 90f))
                 g.FillEllipse(inner, innerRect);
-            using (var innerRing = new Pen(Color.FromArgb(140, 120, 70, 8), 0.9f))
+            using (var innerRing = new Pen(Color.FromArgb(140, 120, 70, 8), 0.9f * s))
                 g.DrawEllipse(innerRing, innerRect);
 
-            using var shine = new Pen(Color.FromArgb(180, 255, 255, 255), 1.2f);
-            g.DrawArc(shine, thumbRect.X + 2.4f, thumbRect.Y + 2.2f, thumbRect.Width - 4.8f, thumbRect.Height - 4.8f, 200, 70);
+            using var shine = new Pen(Color.FromArgb(180, 255, 255, 255), 1.2f * s);
+            g.DrawArc(shine, thumbRect.X + 2.4f * s, thumbRect.Y + 2.2f * s, thumbRect.Width - 4.8f * s, thumbRect.Height - 4.8f * s, 200, 70);
         }
         else
         {

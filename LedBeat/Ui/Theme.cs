@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 
 namespace LedBeat.Ui;
 
@@ -15,8 +16,41 @@ public static class Theme
     public const string FontSemibold = "Segoe UI Variable Text Semibold";
     public const string FontDisplay = "Segoe UI Variable Display Semibold";
 
-    public static Font MakeText(float size, FontStyle style = FontStyle.Regular) => new(FontText, size, style);
-    public static Font MakeSemibold(float size, FontStyle style = FontStyle.Regular) => new(FontSemibold, size, style);
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
+
+    internal static float DpiScaleOverride = 0f;
+    internal static float FontScaleOverride = 1f;
+
+    public static Font MakeText(float size, FontStyle style = FontStyle.Regular) => new(FontText, size * FontScaleOverride, style);
+    public static Font MakeSemibold(float size, FontStyle style = FontStyle.Regular) => new(FontSemibold, size * FontScaleOverride, style);
+    public static Font MakeDisplay(float size, FontStyle style = FontStyle.Regular) => new(FontDisplay, size * FontScaleOverride, style);
+
+    public static float ScaleOf(Control c)
+    {
+        if (DpiScaleOverride > 0f) return DpiScaleOverride;
+        Control top = c;
+        while (top != null && top.Parent != null) top = top.Parent;
+        if (top is Form f && f.IsHandleCreated) return f.DeviceDpi / 96f;
+        try
+        {
+            uint dpi = GetDpiForSystem();
+            if (dpi > 0) return dpi / 96f;
+        }
+        catch { }
+        try
+        {
+            using var g = Graphics.FromHwnd(IntPtr.Zero);
+            return g.DpiX / 96f;
+        }
+        catch { return 1f; }
+    }
+
+    public static float Sf(Control c, float v) => v * ScaleOf(c);
+    public static int Si(Control c, float v) => (int)Math.Round(v * ScaleOf(c));
+    public static Point Pt(Control c, float x, float y) => new(Si(c, x), Si(c, y));
+    public static Size Sz(Control c, float w, float h) => new(Si(c, w), Si(c, h));
+    public static Rectangle R(Control c, float x, float y, float w, float h) => new(Si(c, x), Si(c, y), Si(c, w), Si(c, h));
 
     public static readonly Color Gold = Color.FromArgb(245, 166, 35);
     public static readonly Color GoldLight = Color.FromArgb(255, 194, 84);

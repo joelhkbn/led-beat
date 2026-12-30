@@ -82,15 +82,16 @@ public sealed class VizPanel : Control
 
         if (Width < 40 || Height < 30) return;
 
+        float sc = Theme.ScaleOf(this);
         float w = Width;
         float h = Height;
         float baseline = h * 0.68f;
-        float maxBarH = baseline - 8f;
-        float reflectMax = Math.Max(6f, h - baseline - 4f);
+        float maxBarH = baseline - 8f * sc;
+        float reflectMax = Math.Max(6f * sc, h - baseline - 4f * sc);
 
-        const float gap = 4f;
-        int count = Math.Clamp((int)Math.Round((w + gap) / 9f), 12, 120);
-        float barW = Math.Max(2.2f, (w - gap * (count - 1)) / count);
+        float gap = 4f * sc;
+        int count = Math.Clamp((int)Math.Round((w + gap) / (9f * sc)), 12, 120);
+        float barW = Math.Max(2.2f * sc, (w - gap * (count - 1)) / count);
         float totalW = count * barW + (count - 1) * gap;
         float startX = (w - totalW) / 2f;
 
@@ -122,22 +123,22 @@ public sealed class VizPanel : Control
                          + energy * (0.26f + 0.36f * detail)
                          + flash * (0.18f + 0.28f * motion);
             float norm = Math.Clamp(live, 0.06f, 1f);
-            float bh = Math.Max(2.5f, maxBarH * norm);
+            float bh = Math.Max(2.5f * sc, maxBarH * norm);
             float x = startX + i * (barW + gap);
             float y = baseline - bh;
 
-            using (var p = Theme.RoundRect(new RectangleF(x - 2f, y - 2f, barW + 4f, bh + 2f), (barW + 4f) / 2f))
+            using (var p = Theme.RoundRect(new RectangleF(x - 2f * sc, y - 2f * sc, barW + 4f * sc, bh + 2f * sc), (barW + 4f * sc) / 2f))
                 g.FillPath(glowBrush, p);
 
             using (var p = Theme.RoundRect(new RectangleF(x, y, barW, bh), barW / 2f))
                 g.FillPath(barBrush, p);
 
-            float rh = Math.Min(reflectMax, Math.Max(2f, bh * 0.42f));
-            g.FillRectangle(reflectBrush, x, baseline + 2f, barW, rh);
+            float rh = Math.Min(reflectMax, Math.Max(2f * sc, bh * 0.42f));
+            g.FillRectangle(reflectBrush, x, baseline + 2f * sc, barW, rh);
         }
 
         using (var line = new LinearGradientBrush(
-                   new RectangleF(0, baseline - 0.5f, w, 2f),
+                   new RectangleF(0, baseline - 0.5f * sc, w, 2f * sc),
                    Color.FromArgb(0, Theme.Gold),
                    Color.FromArgb(0, Theme.Gold),
                    0f))
@@ -151,7 +152,7 @@ public sealed class VizPanel : Control
             };
             blend.Positions = new[] { 0f, 0.5f, 1f };
             line.InterpolationColors = blend;
-            g.FillRectangle(line, 0, baseline, w, 1.6f);
+            g.FillRectangle(line, 0, baseline, w, 1.6f * sc);
         }
     }
 }

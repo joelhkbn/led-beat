@@ -26,7 +26,7 @@ public sealed class WindowButton : Control
                  ControlStyles.ResizeRedraw, true);
         BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
-        Size = new Size(32, 28);
+        Size = Theme.Sz(this, 32, 30);
         TabStop = false;
     }
 
@@ -34,7 +34,8 @@ public sealed class WindowButton : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        float s = Theme.ScaleOf(this);
+        var rect = new RectangleF(0.5f * s, 0.5f * s, Width - 1f * s, Height - 1f * s);
         Color fill = Color.Transparent;
         if (Kind == WindowButtonKind.Close)
         {
@@ -49,7 +50,7 @@ public sealed class WindowButton : Control
         if (fill.A > 0)
         {
             using var b = new SolidBrush(fill);
-            Theme.FillRound(g, rect, 7f, b);
+            Theme.FillRound(g, rect, 7f * s, b);
         }
 
         bool hotClose = Kind == WindowButtonKind.Close && (_hover || _pressed);
@@ -61,9 +62,9 @@ public sealed class WindowButton : Control
             WindowButtonKind.Close => IconType.Close,
             _ => IconType.Maximize
         };
-        const float size = 14f;
+        float size = 14f * s;
         Theme.DrawIcon(g, icon,
-            new RectangleF((Width - size) / 2f, (Height - size) / 2f, size, size), color, 1.5f);
+            new RectangleF((Width - size) / 2f, (Height - size) / 2f, size, size), color, 1.5f * s);
     }
 
     protected override void OnMouseEnter(EventArgs e)

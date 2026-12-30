@@ -12,6 +12,7 @@ public sealed class OptionsForm : Form
     private readonly ToggleSwitch _chkHotkeys;
     private readonly ThemedButton _btnSave;
     private readonly ThemedButton _btnCancel;
+    private readonly List<(Control Control, Rectangle Logical)> _layout = new();
 
     private static readonly int[] IdleMinutes = { 0, 1, 3, 5, 10, 30 };
 
@@ -23,8 +24,8 @@ public sealed class OptionsForm : Form
 
     public OptionsForm(AppSettings s)
     {
+        AutoScaleMode = AutoScaleMode.None;
         Text = "Opsi LED Beat";
-        ClientSize = new Size(560, 510);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -39,106 +40,88 @@ public sealed class OptionsForm : Form
                  ControlStyles.UserPaint |
                  ControlStyles.ResizeRedraw, true);
 
-        Controls.Add(new Label
+        AddAt(new Label
         {
             Text = "Opsi LED Beat",
-            Font = new Font(Theme.FontDisplay, 21f, FontStyle.Regular),
+            Font = Theme.MakeDisplay(21f),
             ForeColor = Theme.TextMain,
-            BackColor = Color.Transparent,
-            Location = new Point(22, 14),
-            Size = new Size(510, 38)
-        });
-        Controls.Add(new Label
+            BackColor = Color.Transparent
+        }, 22, 14, 510, 38);
+        AddAt(new Label
         {
             Text = "Atur perilaku aplikasi saat dibuka dan saat laptop tidak dipakai.",
             Font = Theme.MakeText(9f),
             ForeColor = Theme.TextDim,
-            BackColor = Color.Transparent,
-            Location = new Point(24, 56),
-            Size = new Size(512, 20)
-        });
+            BackColor = Color.Transparent
+        }, 24, 56, 512, 20);
 
         _chkStartMinimized = new ToggleSwitch
         {
             Text = "Mulai diminimalkan ke tray",
-            Location = new Point(24, 90),
-            Size = new Size(510, 30),
             Checked = s.StartMinimized
         };
-        Controls.Add(_chkStartMinimized);
+        AddAt(_chkStartMinimized, 24, 90, 510, 30);
         AddHint("Jendela tidak muncul saat dibuka — LED Beat langsung berjalan di tray. Klik ikon tray atau Ctrl+Alt+M untuk membuka.", 120, 30);
 
         _chkAutoStart = new ToggleSwitch
         {
             Text = "Mulai otomatis saat LED Beat dibuka",
-            Location = new Point(24, 158),
-            Size = new Size(510, 30),
             Checked = s.AutoStartOnLaunch
         };
-        Controls.Add(_chkAutoStart);
-        AddHint("Kalau aktif, mode Kedip/Pulsa langsung mendengarkan audio saat aplikasi terbuka.", 188);
+        AddAt(_chkAutoStart, 24, 158, 510, 30);
+        AddHint("Kalau aktif, mode Blink/Pulse langsung mendengarkan audio saat aplikasi terbuka.", 188);
 
         _chkPauseLock = new ToggleSwitch
         {
             Text = "Jeda saat layar terkunci / mati / sleep",
-            Location = new Point(24, 222),
-            Size = new Size(510, 30),
             Checked = s.PauseOnLock
         };
-        Controls.Add(_chkPauseLock);
+        AddAt(_chkPauseLock, 24, 222, 510, 30);
         AddHint("Lampu dikembalikan ke state awal, lalu otomatis lanjut saat laptop aktif lagi.", 252);
 
-        Controls.Add(new Label
+        AddAt(new Label
         {
             Text = "Auto-off saat audio diam:",
             Font = Theme.MakeText(9.5f),
             ForeColor = Theme.TextMain,
-            BackColor = Color.Transparent,
-            Location = new Point(24, 290),
-            Size = new Size(220, 22)
-        });
-        _cmbIdleOff = new ThemedComboBox
-        {
-            Location = new Point(250, 284),
-            Size = new Size(190, 34)
-        };
+            BackColor = Color.Transparent
+        }, 24, 290, 220, 22);
+        _cmbIdleOff = new ThemedComboBox();
         _cmbIdleOff.AddItems("Nonaktif", "1 menit", "3 menit", "5 menit", "10 menit", "30 menit");
         int idx = Array.IndexOf(IdleMinutes, s.IdleOffMinutes);
         _cmbIdleOff.SelectedIndex = idx >= 0 ? idx : 3;
-        Controls.Add(_cmbIdleOff);
+        AddAt(_cmbIdleOff, 250, 284, 190, 34);
         AddHint("Berhenti mendengarkan & mengembalikan lampu setelah tidak ada suara selama waktu ini.", 322);
 
         _chkHotkeys = new ToggleSwitch
         {
             Text = "Hotkey global",
-            Location = new Point(24, 352),
-            Size = new Size(510, 30),
             Checked = s.GlobalHotkeys
         };
-        Controls.Add(_chkHotkeys);
-        AddHint("Ctrl+Alt+L = Mulai/Berhenti  •  Ctrl+Alt+1/2/3 = Kedip/Pulsa/Manual  •  Ctrl+Alt+M = tampil/sembunyi.", 382, 36);
+        AddAt(_chkHotkeys, 24, 352, 510, 30);
+        AddHint("Ctrl+Alt+L = Mulai/Berhenti  •  Ctrl+Alt+1/2/3 = Blink/Pulse/Manual  •  Ctrl+Alt+M = tampil/sembunyi.", 382, 36);
 
         _btnCancel = new ThemedButton
         {
             Text = "Batal",
-            Location = new Point(306, 452),
-            Size = new Size(104, 40),
             Font = Theme.MakeSemibold(9.5f)
         };
         _btnCancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
-        Controls.Add(_btnCancel);
+        AddAt(_btnCancel, 306, 452, 104, 40);
 
         _btnSave = new ThemedButton
         {
             Text = "Simpan",
             Icon = IconType.Save,
             Style = ButtonStyle.Primary,
-            Location = new Point(420, 452),
-            Size = new Size(116, 40),
             Font = Theme.MakeSemibold(9.5f)
         };
         _btnSave.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
-        Controls.Add(_btnSave);
+        AddAt(_btnSave, 420, 452, 116, 40);
+
+        ApplyDpiLayout();
+        DpiChanged += (_, _) => { ApplyDpiLayout(); Invalidate(true); };
+        Load += (_, _) => ApplyDpiLayout();
 
         WindowChrome.ApplyDarkTitleBar(this);
         KeyPreview = true;
@@ -153,17 +136,28 @@ public sealed class OptionsForm : Form
         };
     }
 
+    private void AddAt(Control control, int x, int y, int w, int h)
+    {
+        Controls.Add(control);
+        _layout.Add((control, new Rectangle(x, y, w, h)));
+    }
+
     private void AddHint(string text, int y, int height = 18)
     {
-        Controls.Add(new Label
+        AddAt(new Label
         {
             Text = text,
             Font = Theme.MakeText(8f),
             ForeColor = Theme.TextMuted,
-            BackColor = Color.Transparent,
-            Location = new Point(24, y),
-            Size = new Size(512, height)
-        });
+            BackColor = Color.Transparent
+        }, 24, y, 512, height);
+    }
+
+    private void ApplyDpiLayout()
+    {
+        ClientSize = Theme.Sz(this, 560, 510);
+        foreach (var (control, r) in _layout)
+            control.Bounds = Theme.R(this, r.X, r.Y, r.Width, r.Height);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)

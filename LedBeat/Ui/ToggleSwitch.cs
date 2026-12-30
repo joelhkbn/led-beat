@@ -41,24 +41,25 @@ public sealed class ToggleSwitch : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float s = Theme.ScaleOf(this);
 
         using var textBrush = new SolidBrush(Enabled ? Theme.TextMain : Theme.TextMuted);
         var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
-        g.DrawString(Text ?? "", Font, textBrush, new RectangleF(0, 0, Width - 42, Height), sf);
+        g.DrawString(Text ?? "", Font, textBrush, new RectangleF(0, 0, Width - 42f * s, Height), sf);
 
-        var track = new RectangleF(Width - 38f, Height / 2f - 9f, 36f, 18f);
+        var track = new RectangleF(Width - 38f * s, Height / 2f - 9f * s, 36f * s, 18f * s);
         Color trackColor = _checked
             ? (_hover ? Theme.GoldLight : Theme.Gold)
             : (_hover ? Color.FromArgb(52, 54, 60) : Color.FromArgb(38, 40, 45));
-        Theme.FillRound(g, track, 9f, trackColor);
+        Theme.FillRound(g, track, 9f * s, trackColor);
         if (_checked)
         {
             using var glow = new SolidBrush(Color.FromArgb(40, Theme.Gold));
-            g.FillEllipse(glow, track.X - 4f, track.Y - 4f, track.Width + 8f, track.Height + 8f);
+            g.FillEllipse(glow, track.X - 4f * s, track.Y - 4f * s, track.Width + 8f * s, track.Height + 8f * s);
         }
 
-        float knobX = _checked ? track.Right - 15f : track.X + 3f;
-        var knob = new RectangleF(knobX, track.Y + 3f, 12f, 12f);
+        float knobX = _checked ? track.Right - 15f * s : track.X + 3f * s;
+        var knob = new RectangleF(knobX, track.Y + 3f * s, 12f * s, 12f * s);
         using var knobBrush = new SolidBrush(_checked ? Color.FromArgb(255, 250, 236) : Color.FromArgb(165, 168, 176));
         g.FillEllipse(knobBrush, knob);
     }

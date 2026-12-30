@@ -167,8 +167,9 @@ public sealed class MainForm : Form
     {
         _preview = preview;
         Text = "LED Beat — Lampu Keyboard Mengikuti Irama Lagu";
-        ClientSize = new Size(660, BaseHeight);
-        MinimumSize = new Size(640, BaseHeight);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = Theme.Sz(this, 660, BaseHeight);
+        MinimumSize = Theme.Sz(this, 640, BaseHeight);
         FormBorderStyle = FormBorderStyle.None;
         MaximizeBox = true;
         MinimizeBox = true;
@@ -189,6 +190,7 @@ public sealed class MainForm : Form
         InitTrayIcon(appIcon);
 
         BuildUi();
+        DpiChanged += MainForm_DpiChanged;
         Load += MainForm_Load;
         FormClosing += MainForm_FormClosing;
         Shown += MainForm_Shown;
@@ -224,6 +226,29 @@ public sealed class MainForm : Form
             cp.ClassStyle |= 0x00020000;
             return cp;
         }
+    }
+
+    private void MainForm_DpiChanged(object sender, DpiChangedEventArgs e)
+    {
+        float oldS = e.DeviceDpiOld / 96f;
+        float newS = e.DeviceDpiNew / 96f;
+        _layoutW = _layoutH = -1;
+        int minW = (int)Math.Round(640 * newS);
+        int minH = (int)Math.Round(_baseHeight * newS);
+        MinimumSize = new Size(minW, minH);
+        if (WindowState == FormWindowState.Normal && oldS > 0f)
+        {
+            int w = (int)Math.Round(ClientSize.Width * newS / oldS);
+            int h = (int)Math.Round(ClientSize.Height * newS / oldS);
+            ClientSize = new Size(Math.Max(minW, w), Math.Max(minH, h));
+        }
+        else if (WindowState == FormWindowState.Maximized)
+        {
+            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+        }
+        LayoutUi();
+        RebuildBackground();
+        Invalidate(true);
     }
 
     private void ToggleMaximize()
@@ -472,7 +497,7 @@ public sealed class MainForm : Form
                 Point p = PointToClient(new Point(sx, sy));
                 if (WindowState == FormWindowState.Normal)
                 {
-                    const int edge = 7;
+                    int edge = Theme.Si(this, 7);
                     bool left = p.X < edge;
                     bool right = p.X >= ClientSize.Width - edge;
                     bool top = p.Y < edge;
@@ -485,9 +510,9 @@ public sealed class MainForm : Form
                     else if (right) m.Result = (IntPtr)11;
                     else if (top) m.Result = (IntPtr)12;
                     else if (bottom) m.Result = (IntPtr)15;
-                    else if (p.Y < 72) m.Result = (IntPtr)2;
+                    else if (p.Y < Theme.Si(this, 72)) m.Result = (IntPtr)2;
                 }
-                else if (WindowState == FormWindowState.Maximized && p.Y < 72)
+                else if (WindowState == FormWindowState.Maximized && p.Y < Theme.Si(this, 72))
                 {
                     m.Result = (IntPtr)2;
                 }
@@ -856,46 +881,42 @@ public sealed class MainForm : Form
 
     private void ShowMoreMenu()
     {
+        int itemW = Theme.Si(this, 190);
+        int itemH = Theme.Si(this, 30);
+        int padH = Theme.Si(this, 8);
+        int pad = Theme.Si(this, 4);
         var menu = new ContextMenuStrip
         {
             Renderer = new ToolStripProfessionalRenderer(new DarkColorTable()) { RoundedEdges = false },
             BackColor = Theme.Surface,
             ForeColor = Theme.TextMain,
             ShowImageMargin = false,
-            Padding = new Padding(4),
+            Padding = new Padding(pad),
             Font = Theme.MakeText(9.5f),
-            MinimumSize = new Size(190, 0)
+            MinimumSize = new Size(itemW, 0)
         };
-        _moreUpdateItem = new ToolStripMenuItem(_availableUpdate != null ? $"Update ke v{_availableUpdate.VersionText}" : "Cek update")
+        ToolStripMenuItem MakeItem(string text, Color color)
         {
-            ForeColor = _availableUpdate != null ? Theme.GoldLight : Theme.TextMain,
-            AutoSize = false,
-            Height = 30,
-            Width = 190,
-            Padding = new Padding(8, 0, 8, 0)
-        };
+            return new ToolStripMenuItem(text)
+            {
+                ForeColor = color,
+                AutoSize = false,
+                Height = itemH,
+                Width = itemW,
+                Padding = new Padding(padH, 0, padH, 0)
+            };
+        }
+        _moreUpdateItem = MakeItem(
+            _availableUpdate != null ? $"Update ke v{_availableUpdate.VersionText}" : "Cek update",
+            _availableUpdate != null ? Theme.GoldLight : Theme.TextMain);
         _moreUpdateItem.Click += async (_, _) =>
         {
             if (_availableUpdate != null) await ShowUpdateDialogAsync();
             else await CheckForUpdatesAsync(true);
         };
-        var guideItem = new ToolStripMenuItem("Panduan")
-        {
-            ForeColor = Theme.TextMain,
-            AutoSize = false,
-            Height = 30,
-            Width = 190,
-            Padding = new Padding(8, 0, 8, 0)
-        };
+        var guideItem = MakeItem("Panduan", Theme.TextMain);
         guideItem.Click += (_, _) => ShowGuideDialog();
-        var diagItem = new ToolStripMenuItem("Info EC")
-        {
-            ForeColor = Theme.TextMain,
-            AutoSize = false,
-            Height = 30,
-            Width = 190,
-            Padding = new Padding(8, 0, 8, 0)
-        };
+        var diagItem = MakeItem("Info EC", Theme.TextMain);
         diagItem.Click += (_, _) => BtnDiag_Click(this, EventArgs.Empty);
         menu.Items.Add(_moreUpdateItem);
         menu.Items.Add(guideItem);
@@ -909,7 +930,7 @@ public sealed class MainForm : Form
                 try { BeginInvoke(new Action(() => menu.Dispose())); } catch { }
             }
         };
-        menu.Show(_btnMore, new Point(_btnMore.Width - 190, _btnMore.Height + 4));
+        menu.Show(_btnMore, new Point(_btnMore.Width - itemW, _btnMore.Height + Theme.Si(this, 4)));
     }
 
     private void BuildAudioCard()
@@ -1262,35 +1283,6 @@ public sealed class MainForm : Form
             if (c != null) c.Visible = manual;
     }
 
-    private void OnSectionToggled()
-    {
-        if (_toggleAdvanced == null || _toggleManual == null) return;
-        bool adv = _toggleAdvanced.Expanded;
-        bool man = _toggleManual.Expanded;
-        ApplySectionVisibility(adv, man);
-        int newBase = BaseHeight + (adv ? 168 : 0) + (man ? 88 : 0);
-        int oldBase = _baseHeight;
-        int oldH = ClientSize.Height;
-        _baseHeight = newBase;
-        int targetH = oldH + (newBase - oldBase);
-        var wa = Screen.FromControl(this).WorkingArea;
-        int maxH = Math.Max(newBase, wa.Height - 16);
-        targetH = Math.Clamp(targetH, newBase, maxH);
-        MinimumSize = new Size(640, newBase);
-        if (WindowState == FormWindowState.Normal)
-        {
-            _layoutW = _layoutH = -1;
-            ClientSize = new Size(ClientSize.Width, targetH);
-        }
-        else
-        {
-            _layoutW = _layoutH = -1;
-        }
-        LayoutUi();
-        RebuildBackground();
-        Invalidate();
-    }
-
     private void BeginInteractiveResize()
     {
         _resizing = true;
@@ -1431,42 +1423,68 @@ public sealed class MainForm : Form
         _layoutH = h;
         SuspendLayout();
 
-        const int side = 18;
-        int cardW = Math.Max(240, w - side * 2);
+        float s = Theme.ScaleOf(this);
+        int I(float v) => Theme.Si(this, v);
+        int side = I(18);
+        int cardW = Math.Max(I(240), w - side * 2);
 
-        const int headerY = 10;
-        _btnClose.Size = new Size(32, 30);
-        _btnMax.Size = new Size(32, 30);
-        _btnMin.Size = new Size(32, 30);
-        _btnClose.Location = new Point(w - 10 - _btnClose.Width, headerY);
+        int headerY = I(10);
+        _btnClose.Size = new Size(I(32), I(30));
+        _btnMax.Size = new Size(I(32), I(30));
+        _btnMin.Size = new Size(I(32), I(30));
+        _btnClose.Location = new Point(w - I(10) - _btnClose.Width, headerY);
         _btnMax.Location = new Point(_btnClose.Left - _btnMax.Width, headerY);
         _btnMin.Location = new Point(_btnMax.Left - _btnMin.Width, headerY);
-        _btnMore.SetBounds(_btnMin.Left - 4 - 30, headerY, 30, 30);
-        _btnOptions.SetBounds(_btnMore.Left - 2 - 30, headerY, 30, 30);
-        _btnUpdate.SetBounds(_btnOptions.Left - 2 - 30, headerY, 30, 30);
+        _btnMore.SetBounds(_btnMin.Left - I(4) - I(30), headerY, I(30), I(30));
+        _btnOptions.SetBounds(_btnMore.Left - I(2) - I(30), headerY, I(30), I(30));
+        _btnUpdate.SetBounds(_btnOptions.Left - I(2) - I(30), headerY, I(30), I(30));
         _btnGuide.SetBounds(0, 0, 1, 1);
 
-        _lblEc.SetBounds(22, 45, Math.Max(120, w - 44), 18);
+        _lblEc.SetBounds(I(22), I(45), Math.Max(I(120), w - I(44)), I(18));
 
         bool adv = _toggleAdvanced.Expanded;
         bool man = _toggleManual.Expanded;
-        const int hAudio = 66;
-        const int hMode = 68;
-        int hSettings = adv ? 296 : 128;
-        int hManual = man ? 122 : 34;
+        int hAudio = I(66);
+        int hMode = I(68);
+        int hSettings = I(adv ? 296 : 128);
+        int hManual = I(man ? 122 : 34);
 
-        int extra = Math.Max(0, h - _baseHeight);
-        int vizGrow = Math.Min(extra, 260);
-        int gap = 8 + (extra - vizGrow) / 6;
-        int hViz = 120 + vizGrow;
+        int basePx = I(_baseHeight);
+        int extraPx = h - basePx;
+        int gapLogical = 8;
+        int vizLogical = 120;
+        int topLogical = 74;
+        int btnLogical = 50;
+        int footLogical = 18;
+        int vizGrow = 0;
+        if (extraPx >= 0)
+        {
+            vizGrow = Math.Min(extraPx, I(260));
+        }
+        else
+        {
+            float needLogical = -extraPx / s;
+            float saved = 0f;
+            while (saved < needLogical && gapLogical > 4) { gapLogical--; saved += 6f; }
+            while (saved < needLogical && vizLogical > 0) { vizLogical--; saved += 1f; }
+            while (saved < needLogical && gapLogical > 2) { gapLogical--; saved += 6f; }
+            while (saved < needLogical && gapLogical > 0) { gapLogical--; saved += 6f; }
+            while (saved < needLogical && topLogical > 70) { topLogical--; saved += 1f; }
+            while (saved < needLogical && btnLogical > 46) { btnLogical--; saved += 1f; }
+            while (saved < needLogical && footLogical > 16) { footLogical--; saved += 1f; }
+        }
+        int gap = extraPx >= 0 ? I(8) + (extraPx - vizGrow) / 6 : I(gapLogical);
+        int hViz = extraPx >= 0 ? I(120) + vizGrow : I(vizLogical);
+        int btnH = I(btnLogical);
+        int footH = I(footLogical);
 
-        int y1 = 74;
+        int y1 = I(topLogical);
         int y2 = y1 + hAudio + gap;
         int y3 = y2 + hMode + gap;
         int y4 = y3 + hSettings + gap;
         int yViz = y4 + hManual + gap;
         int yButtons = yViz + hViz + gap;
-        int yFooter = yButtons + 50 + gap;
+        int yFooter = yButtons + btnH + gap;
 
         _cardAudio.SetBounds(side, y1, cardW, hAudio);
         _cardMode.SetBounds(side, y2, cardW, hMode);
@@ -1474,66 +1492,100 @@ public sealed class MainForm : Form
         _cardManual.SetBounds(side, y4, cardW, hManual);
         _viz.SetBounds(side, yViz, cardW, hViz);
 
-        const int btnGap = 12;
+        int btnGap = I(12);
         int primaryW = (int)Math.Round((cardW - btnGap) * 0.68);
         int secondW = cardW - btnGap - primaryW;
-        _btnStart.SetBounds(side, yButtons, primaryW, 50);
-        _btnStop.SetBounds(side, yButtons, primaryW, 50);
-        _btnTest.SetBounds(side + primaryW + btnGap, yButtons, secondW, 50);
+        _btnStart.SetBounds(side, yButtons, primaryW, btnH);
+        _btnStop.SetBounds(side, yButtons, primaryW, btnH);
+        _btnTest.SetBounds(side + primaryW + btnGap, yButtons, secondW, btnH);
         _btnDiag.SetBounds(0, 0, 1, 1);
 
-        _lblCreator.SetBounds(w - side - 150, yFooter, 150, 18);
-        _lblStatus.SetBounds(side, yFooter, Math.Max(80, _lblCreator.Left - 8 - side), 18);
+        _lblCreator.SetBounds(w - side - I(150), yFooter, I(150), footH);
+        _lblStatus.SetBounds(side, yFooter, Math.Max(I(80), _lblCreator.Left - I(8) - side), footH);
 
-        _cmbDevice.SetBounds(0, 24, Math.Max(120, cardW - 38), 36);
-        _btnRefresh.SetBounds(cardW - 32, 27, 30, 30);
+        _cmbDevice.SetBounds(0, I(24), Math.Max(I(120), cardW - I(38)), I(36));
+        _btnRefresh.SetBounds(cardW - I(32), I(27), I(30), I(30));
 
-        int leftW = (cardW - 14) / 2;
-        int rightX = leftW + 14;
-        _lblMode.SetBounds(2, 1, Math.Max(80, leftW - 4), 20);
-        _cmbMode.SetBounds(0, 24, leftW, 36);
-        _btnDelPreset.SetBounds(cardW - 28, 28, 28, 28);
-        _btnSavePreset.SetBounds(cardW - 28 - 4 - 28, 28, 28, 28);
-        _cmbPreset.SetBounds(rightX, 24, Math.Max(90, _btnSavePreset.Left - 6 - rightX), 36);
-        _lblPreset.SetBounds(rightX + 2, 1, Math.Max(80, cardW - rightX - 4), 20);
+        int leftW = (cardW - I(14)) / 2;
+        int rightX = leftW + I(14);
+        _lblMode.SetBounds(I(2), I(1), Math.Max(I(80), leftW - I(4)), I(20));
+        _cmbMode.SetBounds(0, I(24), leftW, I(36));
+        _btnDelPreset.SetBounds(cardW - I(28), I(28), I(28), I(28));
+        _btnSavePreset.SetBounds(cardW - I(28) - I(4) - I(28), I(28), I(28), I(28));
+        _cmbPreset.SetBounds(rightX, I(24), Math.Max(I(90), _btnSavePreset.Left - I(6) - rightX), I(36));
+        _lblPreset.SetBounds(rightX + I(2), I(1), Math.Max(I(80), cardW - rightX - I(4)), I(20));
 
-        int badgeX = cardW - 86;
-        int trackX = 150;
-        int trackW = Math.Max(100, badgeX - 8 - trackX);
-        void PlaceRow(int index, ThemedTrackBar trk, ValueBadge badge, int rowY)
+        int badgeX = cardW - I(86);
+        int trackX = I(150);
+        int trackW = Math.Max(I(100), badgeX - I(8) - trackX);
+        void PlaceRow(int index, ThemedTrackBar trk, ValueBadge badge, float rowY)
         {
-            _sliderLabels[index].SetBounds(2, rowY + 3, 144, 24);
-            trk.SetBounds(trackX, rowY, trackW, 44);
-            badge.SetBounds(badgeX, rowY + 3, 84, 24);
+            int y = I(rowY);
+            _sliderLabels[index].SetBounds(I(2), y + I(3), I(144), I(24));
+            trk.SetBounds(trackX, y, trackW, I(44));
+            badge.SetBounds(badgeX, y + I(3), I(84), I(24));
         }
-        PlaceRow(0, _trkSens, _lblSens, 0);
-        PlaceRow(1, _trkBright, _lblBright, 46);
-        _toggleAdvanced.SetBounds(0, 94, cardW, 32);
-        PlaceRow(2, _trkFade, _lblFade, 130);
-        PlaceRow(3, _trkInterval, _lblInterval, 176);
-        _lblIdle.SetBounds(2, 229, 144, 24);
-        _cmbIdle.SetBounds(150, 224, Math.Min(240, Math.Max(140, cardW - 152)), 34);
-        _chkAutostart.SetBounds(150, 264, 160, 26);
+        PlaceRow(0, _trkSens, _lblSens, 0f);
+        PlaceRow(1, _trkBright, _lblBright, 46f);
+        _toggleAdvanced.SetBounds(0, I(94), cardW, I(32));
+        PlaceRow(2, _trkFade, _lblFade, 130f);
+        PlaceRow(3, _trkInterval, _lblInterval, 176f);
+        _lblIdle.SetBounds(I(2), I(229), I(144), I(24));
+        _cmbIdle.SetBounds(I(150), I(224), Math.Min(I(240), Math.Max(I(140), cardW - I(152))), I(34));
+        _chkAutostart.SetBounds(I(150), I(264), I(160), I(26));
 
-        _toggleManual.SetBounds(0, 0, cardW, 32);
-        _trkManual.SetBounds(0, 36, Math.Max(120, cardW - 92), 44);
-        _lblManual.SetBounds(cardW - 84, 39, 84, 24);
-        _btnOff.SetBounds(0, 86, 92, 32);
-        _btnDim.SetBounds(100, 86, 92, 32);
-        _btnHigh.SetBounds(200, 86, 92, 32);
+        _toggleManual.SetBounds(0, 0, cardW, I(32));
+        _trkManual.SetBounds(0, I(36), Math.Max(I(120), cardW - I(92)), I(44));
+        _lblManual.SetBounds(cardW - I(84), I(39), I(84), I(24));
+        _btnOff.SetBounds(0, I(86), I(92), I(32));
+        _btnDim.SetBounds(I(100), I(86), I(92), I(32));
+        _btnHigh.SetBounds(I(200), I(86), I(92), I(32));
 
         ResumeLayout(false);
+    }
+
+    private void OnSectionToggled()
+    {
+        if (_toggleAdvanced == null || _toggleManual == null) return;
+        bool adv = _toggleAdvanced.Expanded;
+        bool man = _toggleManual.Expanded;
+        ApplySectionVisibility(adv, man);
+        int newBase = BaseHeight + (adv ? 168 : 0) + (man ? 88 : 0);
+        int oldBase = _baseHeight;
+        int oldH = ClientSize.Height;
+        _baseHeight = newBase;
+        float s = Theme.ScaleOf(this);
+        int I(float v) => Theme.Si(this, v);
+        int minLogical = newBase > BaseHeight ? newBase - 178 : BaseHeight;
+        int minH = I(minLogical);
+        int targetH = oldH + (I(newBase) - I(oldBase));
+        var wa = Screen.FromControl(this).WorkingArea;
+        int workingMax = Math.Max(minH, wa.Height);
+        targetH = Math.Clamp(targetH, minH, workingMax);
+        MinimumSize = new Size(I(640), minH);
+        if (WindowState == FormWindowState.Normal)
+        {
+            _layoutW = _layoutH = -1;
+            ClientSize = new Size(ClientSize.Width, targetH);
+        }
+        else
+        {
+            _layoutW = _layoutH = -1;
+        }
+        LayoutUi();
+        RebuildBackground();
+        Invalidate();
     }
 
     private void RebuildBackground()
     {
         if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
         var old = _bgCache;
-        _bgCache = RenderBackground(ClientSize.Width, ClientSize.Height);
+        _bgCache = RenderBackground(ClientSize.Width, ClientSize.Height, Theme.ScaleOf(this));
         old?.Dispose();
     }
 
-    private static Bitmap RenderBackground(int w, int h)
+    private static Bitmap RenderBackground(int w, int h, float s)
     {
         var bmp = new Bitmap(w, h);
         using var g = Graphics.FromImage(bmp);
@@ -1548,20 +1600,21 @@ public sealed class MainForm : Form
             g.FillRectangle(baseGrad, rect);
         }
 
-        DrawHeader(g);
+        DrawHeader(g, s);
         return bmp;
     }
 
     private void EnsureHeaderStrip()
     {
         if (_headerStrip != null) return;
-        var bmp = new Bitmap(420, 72);
+        float s = Theme.ScaleOf(this);
+        var bmp = new Bitmap(Theme.Si(this, 420), Theme.Si(this, 72));
         using (var g = Graphics.FromImage(bmp))
         {
             g.Clear(Theme.Charcoal);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            DrawHeader(g);
+            DrawHeader(g, s);
         }
         _headerStrip = bmp;
     }
@@ -1612,18 +1665,18 @@ public sealed class MainForm : Form
         }
     }
 
-    private static void DrawHeader(Graphics g)
+    private static void DrawHeader(Graphics g, float s)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-        float baseline = 42f;
-        const float barW = 4f;
-        const float gap = 3f;
-        const float x0 = 20f;
+        float baseline = 42f * s;
+        float barW = 4f * s;
+        float gap = 3f * s;
+        float x0 = 20f * s;
         float[] heights = { 12f, 20f, 28f, 17f, 24f };
         using (var barBrush = new LinearGradientBrush(
-                   new RectangleF(x0, 12f, 34f, 30f),
+                   new RectangleF(x0, 12f * s, 34f * s, 30f * s),
                    Theme.GoldLight,
                    Theme.Gold,
                    90f))
@@ -1631,23 +1684,24 @@ public sealed class MainForm : Form
             for (int i = 0; i < heights.Length; i++)
             {
                 float x = x0 + i * (barW + gap);
-                float top = baseline - heights[i];
+                float bh = heights[i] * s;
+                float top = baseline - bh;
                 using (var glow = new SolidBrush(Color.FromArgb(38, Theme.Gold)))
-                using (var gp = Theme.RoundRect(new RectangleF(x - 1.5f, top - 1.5f, barW + 3f, heights[i] + 3f), (barW + 3f) / 2f))
+                using (var gp = Theme.RoundRect(new RectangleF(x - 1.5f * s, top - 1.5f * s, barW + 3f * s, bh + 3f * s), (barW + 3f * s) / 2f))
                     g.FillPath(glow, gp);
-                using var p = Theme.RoundRect(new RectangleF(x, top, barW, heights[i]), barW / 2f);
+                using var p = Theme.RoundRect(new RectangleF(x, top, barW, bh), barW / 2f);
                 g.FillPath(barBrush, p);
             }
         }
 
-        using var titleFont = new Font(Theme.FontDisplay, 23f, FontStyle.Regular);
+        using var titleFont = Theme.MakeDisplay(23f);
         var typo = StringFormat.GenericTypographic;
         const string part1 = "LED";
         const string part2 = "Beat";
-        float tx = 61f;
+        float tx = 61f * s;
         SizeF s1 = g.MeasureString(part1, titleFont, 1000, typo);
         SizeF s2 = g.MeasureString(part2, titleFont, 1000, typo);
-        float beatX = tx + s1.Width + 5f;
+        float beatX = tx + s1.Width + 5f * s;
         using var sf = new StringFormat(typo)
         {
             Alignment = StringAlignment.Near,
@@ -1655,13 +1709,13 @@ public sealed class MainForm : Form
             FormatFlags = StringFormatFlags.NoClip
         };
         using (var white = new SolidBrush(Theme.TextMain))
-            g.DrawString(part1, titleFont, white, new RectangleF(tx, 4f, 200f, 40f), sf);
+            g.DrawString(part1, titleFont, white, new RectangleF(tx, 4f * s, 200f * s, 40f * s), sf);
         using (var gold = new LinearGradientBrush(
-                   new RectangleF(beatX, 12f, Math.Max(8f, s2.Width), 28f),
+                   new RectangleF(beatX, 12f * s, Math.Max(8f * s, s2.Width), 28f * s),
                    Color.FromArgb(255, 204, 104),
                    Color.FromArgb(238, 148, 20),
                    90f))
-            g.DrawString(part2, titleFont, gold, new RectangleF(beatX, 4f, 200f, 40f), sf);
+            g.DrawString(part2, titleFont, gold, new RectangleF(beatX, 4f * s, 200f * s, 40f * s), sf);
     }
 
     private void MainForm_Shown(object sender, EventArgs e)
@@ -1676,6 +1730,7 @@ public sealed class MainForm : Form
     private void MainForm_Load(object sender, EventArgs e)
     {
         MaximizedBounds = Screen.FromControl(this).WorkingArea;
+        MinimumSize = Theme.Sz(this, 640, _baseHeight);
         LayoutUi();
         RebuildBackground();
         _settings = AppSettings.Load();

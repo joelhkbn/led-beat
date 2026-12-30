@@ -39,7 +39,7 @@ public sealed class ThemedComboBox : Control
         TabStop = true;
         Cursor = Cursors.Hand;
         Font = Theme.MakeText(10.2f);
-        Size = new Size(200, 36);
+        Size = Theme.Sz(this, 200, 36);
     }
 
     public int Count => _items.Count;
@@ -99,7 +99,9 @@ public sealed class ThemedComboBox : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        float s = Theme.ScaleOf(this);
+        float radius = 10f * s;
+        var rect = new RectangleF(0.5f * s, 0.5f * s, Width - 1.5f * s, Height - 1.5f * s);
 
         bool active = _hover || Focused;
         Color borderColor = !Enabled
@@ -111,21 +113,22 @@ public sealed class ThemedComboBox : Control
                    Color.FromArgb(Enabled ? 245 : 170, 17, 18, 21),
                    90f))
         {
-            Theme.FillRound(g, rect, 10f, fill);
+            Theme.FillRound(g, rect, radius, fill);
         }
-        Theme.DrawRound(g, rect, 10f, borderColor, active ? 1.4f : 1.1f);
+        Theme.DrawRound(g, rect, radius, borderColor, (active ? 1.4f : 1.1f) * s);
 
-        float textX = 15f;
+        float textX = 15f * s;
         if (LeadingIcon != IconType.None)
         {
-            Theme.DrawIcon(g, LeadingIcon, new RectangleF(14f, Height / 2f - 8f, 16f, 16f),
-                Enabled ? Color.FromArgb(215, Theme.TextMain) : Theme.TextMuted, 1.7f);
-            textX = 40f;
+            Theme.DrawIcon(g, LeadingIcon,
+                new RectangleF(14f * s, Height / 2f - 8f * s, 16f * s, 16f * s),
+                Enabled ? Color.FromArgb(215, Theme.TextMain) : Theme.TextMuted, 1.7f * s);
+            textX = 40f * s;
         }
 
         string text = SelectedItem?.ToString() ?? "";
         using var textBrush = new SolidBrush(Enabled ? Theme.TextMain : Theme.TextMuted);
-        var textRect = new RectangleF(textX, 0, Width - textX - 32f, Height);
+        var textRect = new RectangleF(textX, 0, Width - textX - 32f * s, Height);
         var sf = new StringFormat
         {
             LineAlignment = StringAlignment.Center,
@@ -134,8 +137,9 @@ public sealed class ThemedComboBox : Control
         };
         g.DrawString(text, Font, textBrush, textRect, sf);
 
-        Theme.DrawIcon(g, IconType.ChevronDown, new RectangleF(Width - 26f, Height / 2f - 7f, 14f, 14f),
-            Enabled ? Theme.TextDim : Theme.TextMuted, 1.8f);
+        Theme.DrawIcon(g, IconType.ChevronDown,
+            new RectangleF(Width - 26f * s, Height / 2f - 7f * s, 14f * s, 14f * s),
+            Enabled ? Theme.TextDim : Theme.TextMuted, 1.8f * s);
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -212,15 +216,16 @@ public sealed class ThemedComboBox : Control
     private void ShowDropDown()
     {
         if (_items.Count == 0) return;
+        int itemW = Math.Max(Width, Theme.Si(this, 150));
         var menu = new ContextMenuStrip
         {
             Renderer = new ToolStripProfessionalRenderer(new DarkColorTable()) { RoundedEdges = false },
             BackColor = Theme.Surface,
             ForeColor = Theme.TextMain,
             ShowImageMargin = false,
-            Padding = new Padding(4),
+            Padding = new Padding(Theme.Si(this, 4)),
             Font = Font,
-            MinimumSize = new Size(Math.Max(Width, 160), 0)
+            MinimumSize = new Size(Math.Max(Width, Theme.Si(this, 160)), 0)
         };
 
         for (int i = 0; i < _items.Count; i++)
@@ -229,12 +234,12 @@ public sealed class ThemedComboBox : Control
             var item = new ToolStripMenuItem(_items[i]?.ToString() ?? "")
             {
                 AutoSize = false,
-                Height = 30,
-                Width = Math.Max(Width - 10, 150),
+                Height = Theme.Si(this, 30),
+                Width = itemW - Theme.Si(this, 10),
                 ForeColor = Theme.TextMain,
                 BackColor = i == _selectedIndex ? Color.FromArgb(46, Theme.Gold) : Color.Transparent,
                 Font = i == _selectedIndex ? Theme.MakeSemibold(Math.Max(9f, Font.SizeInPoints)) : Theme.MakeText(Math.Max(9f, Font.SizeInPoints)),
-                Padding = new Padding(6, 0, 6, 0)
+                Padding = new Padding(Theme.Si(this, 6), 0, Theme.Si(this, 6), 0)
             };
             item.Click += (_, _) => SelectedIndex = index;
             menu.Items.Add(item);
@@ -248,6 +253,6 @@ public sealed class ThemedComboBox : Control
                 try { BeginInvoke(new Action(() => menu.Dispose())); } catch { }
             }
         };
-        menu.Show(this, new Point(0, Height + 4));
+        menu.Show(this, new Point(0, Height + Theme.Si(this, 4)));
     }
 }
