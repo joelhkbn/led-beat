@@ -40,7 +40,7 @@ public sealed class GlassCard : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        float radius = 15f;
+        float radius = 13f;
 
         using (var fill = new LinearGradientBrush(rect,
                    Color.FromArgb(232, 22, 30, 48),
@@ -65,10 +65,10 @@ public sealed class GlassCard : Control
             g.DrawLine(topLine, radius, 1.6f, Width - radius, 1.6f);
         }
 
-        float x = 18f;
-        float cy = 23f;
-        using var numFont = Theme.MakeSemibold(10.5f);
-        using var titleFont = Theme.MakeSemibold(10.5f);
+        float x = 15f;
+        float cy = 19f;
+        using var numFont = Theme.MakeSemibold(9.8f);
+        using var titleFont = Theme.MakeSemibold(9.8f);
         using var goldBrush = new SolidBrush(Theme.Gold);
         using var titleBrush = new SolidBrush(Theme.TextMain);
 
@@ -76,13 +76,13 @@ public sealed class GlassCard : Control
         {
             var numSize = g.MeasureString(Number, numFont);
             g.DrawString(Number, numFont, goldBrush, x, cy - numSize.Height / 2f);
-            x += numSize.Width + 5f;
+            x += numSize.Width + 4f;
         }
 
         if (Icon != IconType.None)
         {
-            Theme.DrawIcon(g, Icon, new RectangleF(x, cy - 8f, 16f, 16f), Theme.Gold, 1.8f);
-            x += 22f;
+            Theme.DrawIcon(g, Icon, new RectangleF(x, cy - 7f, 14f, 14f), Theme.Gold, 1.7f);
+            x += 19f;
         }
 
         if (!string.IsNullOrEmpty(Title))

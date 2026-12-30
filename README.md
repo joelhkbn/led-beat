@@ -17,7 +17,7 @@ Aplikasi Windows untuk mengontrol backlight keyboard laptop **ADVAN 1701 (Work P
 - **Tanpa UAC setelah pasang sekali**: layanan `LedBeatEcService` (LocalSystem, start otomatis) mengakses EC lewat PawnIO; GUI non-admin tersambung lewat named pipe `LedBeat.Ec.v1`. Pasang lewat dialog saat pertama membuka aplikasi atau `LedBeat.exe --install-service`.
 - **Update otomatis**: LED Beat mengecek rilis terbaru di GitHub saat dibuka (dan tiap 6 jam). Kalau ada versi baru, tombol **↻** di kanan atas menyala emas + notifikasi tray muncul; klik tombol itu lalu **Perbarui Sekarang** untuk mengunduh, mengganti file, dan membuka ulang aplikasi otomatis tanpa download/install manual.
 - **Pintar & hemat**: **mulai diminimalkan ke tray**, **mulai otomatis saat dibuka**, **hotkey global** (`Ctrl+Alt+L` Mulai/Berhenti, `Ctrl+Alt+1/2/3` mode, `Ctrl+Alt+M` tampil/sembunyi), **auto-off** saat audio diam, dan **jeda otomatis** saat layar terkunci/mati/laptop sleep lalu lanjut lagi sendiri.
-- **Lengkap & aman**: preset + pengaturan otomatis (`%APPDATA%\LedBeat\settings.json`), toggle **Autostart**, tombol **Panduan** 10 kartu, tombol **Opsi** (gear) untuk mulai diminimalkan/mulai otomatis/auto-off/hotkey, **minimize ke tray** dengan menu cepat (Mulai/Berhenti, Mode, Cek Update, Opsi, Keluar), jendela **borderless** dengan title bar gelap kustom (tombol minimize/maximize/close di kanan atas), bisa digeser dari header, di-resize mulus dari tepi/sudut, dan di-maximize dengan layout responsif; dialog Opsi/Panduan memakai title bar gelap, **Tes Lampu**, **Info EC**, dan state `GPCRA1`/`DCR1` dikembalikan saat berhenti atau aplikasi ditutup.
+- **Lengkap & aman**: preset + pengaturan otomatis (`%APPDATA%\LedBeat\settings.json`), toggle **Autostart**, tombol **Panduan** 10 kartu, tombol **Opsi** (gear) untuk mulai diminimalkan/mulai otomatis/auto-off/hotkey, **minimize ke tray** dengan menu cepat (Mulai/Berhenti, Mode, Cek Update, Opsi, Keluar), jendela **borderless** ringkas **660×560** dengan title bar gelap kustom (tombol minimize/maximize/close di kanan atas), header ringkas, kartu Mode & Kontrol Manual satu baris, bisa digeser dari header, di-resize mulus dari tepi/sudut, dan di-maximize dengan layout responsif; dialog Opsi/Panduan memakai title bar gelap, **Tes Lampu**, **Info EC**, dan state `GPCRA1`/`DCR1` dikembalikan saat berhenti atau aplikasi ditutup.
 
 ## Cara pakai
 
@@ -43,7 +43,7 @@ Perintah CLI: `--install-service`, `--uninstall-service`, `--diag`, `--test-blin
   Get-FileHash .\LedBeat.exe -Algorithm SHA256
   ```
 - Aplikasi berjalan **tanpa hak admin** (`asInvoker`); layanan EC hanya dipasang sekali setelah kamu menyetujui dialog **Pasang Layanan** dan UAC. LED Beat tidak mengumpulkan data pribadi—lihat [PRIVACY.md](PRIVACY.md).
-- Selama rilis belum ditandatangani secara digital, Windows SmartScreen dapat menampilkan **"Windows protected your PC" / Unknown publisher**. Itu peringatan reputasi untuk aplikasi baru tanpa sertifikat, bukan deteksi virus (Windows Defender memindai `LedBeat.exe` v1.2.2: **no threats**). Kebijakan penandatanganan resmi ada di [docs/code-signing-policy.md](docs/code-signing-policy.md).
+- Selama rilis belum ditandatangani secara digital, Windows SmartScreen dapat menampilkan **"Windows protected your PC" / Unknown publisher**. Itu peringatan reputasi untuk aplikasi baru tanpa sertifikat, bukan deteksi virus (Windows Defender memindai `LedBeat.exe` v1.3.0: **no threats**). Kebijakan penandatanganan resmi ada di [docs/code-signing-policy.md](docs/code-signing-policy.md).
 
 ## Build & lisensi
 
