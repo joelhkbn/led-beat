@@ -6,7 +6,7 @@ public enum IconType
 {
     None, Headphone, Link, Pause, Gear, Wave, Sliders, Touch, Clock, Bracket, Sun,
     Bars, Bulb, Info, Check, Play, Stop, Save, Trash, ChevronDown, Refresh,
-    Minimize, Maximize, Restore, Close
+    Minimize, Maximize, Restore, Close, More, ChevronRight
 }
 
 public static class Theme
@@ -18,17 +18,21 @@ public static class Theme
     public static Font MakeText(float size, FontStyle style = FontStyle.Regular) => new(FontText, size, style);
     public static Font MakeSemibold(float size, FontStyle style = FontStyle.Regular) => new(FontSemibold, size, style);
 
-    public static readonly Color Gold = Color.FromArgb(245, 196, 92);
-    public static readonly Color GoldLight = Color.FromArgb(255, 224, 150);
-    public static readonly Color GoldDark = Color.FromArgb(224, 165, 62);
-    public static readonly Color TextMain = Color.FromArgb(238, 242, 248);
-    public static readonly Color TextDim = Color.FromArgb(178, 188, 204);
-    public static readonly Color TextMuted = Color.FromArgb(132, 143, 162);
-    public static readonly Color Good = Color.FromArgb(110, 226, 156);
+    public static readonly Color Gold = Color.FromArgb(245, 166, 35);
+    public static readonly Color GoldLight = Color.FromArgb(255, 194, 84);
+    public static readonly Color GoldDark = Color.FromArgb(214, 132, 16);
+    public static readonly Color TextMain = Color.FromArgb(242, 242, 244);
+    public static readonly Color TextDim = Color.FromArgb(178, 180, 186);
+    public static readonly Color TextMuted = Color.FromArgb(122, 126, 134);
+    public static readonly Color Good = Color.FromArgb(74, 222, 128);
     public static readonly Color Bad = Color.FromArgb(255, 120, 120);
-    public static readonly Color FieldBg = Color.FromArgb(232, 11, 16, 28);
-    public static readonly Color FieldBorder = Color.FromArgb(95, 80, 94, 122);
-    public static readonly Color DarkInk = Color.FromArgb(26, 19, 8);
+    public static readonly Color FieldBg = Color.FromArgb(20, 21, 24);
+    public static readonly Color FieldBorder = Color.FromArgb(60, 62, 68);
+    public static readonly Color DarkInk = Color.FromArgb(26, 18, 6);
+    public static readonly Color Charcoal = Color.FromArgb(11, 12, 14);
+    public static readonly Color Surface = Color.FromArgb(20, 21, 24);
+    public static readonly Color SurfaceHover = Color.FromArgb(28, 29, 33);
+    public static readonly Color Line = Color.FromArgb(42, 44, 49);
 
     public static GraphicsPath RoundRect(RectangleF r, float radius)
     {
@@ -300,6 +304,22 @@ public static class Theme
             case IconType.Close:
                 g.DrawLine(pen, X(0.24f), Y(0.26f), X(0.76f), Y(0.74f));
                 g.DrawLine(pen, X(0.76f), Y(0.26f), X(0.24f), Y(0.74f));
+                break;
+
+            case IconType.More:
+                float dot = Math.Max(2.2f, W(0.14f));
+                g.FillEllipse(brush, X(0.16f) - dot / 2f, cy - dot / 2f, dot, dot);
+                g.FillEllipse(brush, cx - dot / 2f, cy - dot / 2f, dot, dot);
+                g.FillEllipse(brush, X(0.84f) - dot / 2f, cy - dot / 2f, dot, dot);
+                break;
+
+            case IconType.ChevronRight:
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(X(0.36f), Y(0.20f)),
+                    new PointF(X(0.66f), Y(0.50f)),
+                    new PointF(X(0.36f), Y(0.80f))
+                });
                 break;
         }
 

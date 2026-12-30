@@ -54,8 +54,11 @@ public sealed class MainForm : Form
     private ThemedButton _btnStart, _btnStop, _btnTest, _btnDiag;
     private VizPanel _viz;
     private GlassCard _cardAudio, _cardMode, _cardSettings, _cardManual;
-    private Label _lblPreset, _lblCreator, _lblIdle;
-    private MiniEq _miniEq;
+    private Label _lblPreset, _lblCreator, _lblIdle, _lblMode;
+    private SectionToggle _toggleAdvanced, _toggleManual;
+    private readonly Label[] _sliderLabels = new Label[4];
+    private int _baseHeight = BaseHeight;
+    private const int BaseHeight = 612;
     private bool _resizing;
     private Bitmap _dragSnapshot;
     private IntPtr _dragHBitmap;
@@ -77,6 +80,8 @@ public sealed class MainForm : Form
     private ThemedButton _btnUpdate;
     private ToolTip _updateTip;
     private ThemedButton _btnOptions;
+    private ThemedButton _btnMore;
+    private ToolStripMenuItem _moreUpdateItem;
     private ToolTip _optionsTip;
     private WindowButton _btnMin, _btnMax, _btnClose;
     private IntPtr _displayNotifyHandle;
@@ -162,13 +167,13 @@ public sealed class MainForm : Form
     {
         _preview = preview;
         Text = "LED Beat — Lampu Keyboard Mengikuti Irama Lagu";
-        ClientSize = new Size(660, 560);
-        MinimumSize = new Size(640, 558);
+        ClientSize = new Size(660, BaseHeight);
+        MinimumSize = new Size(640, BaseHeight);
         FormBorderStyle = FormBorderStyle.None;
         MaximizeBox = true;
         MinimizeBox = true;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(8, 12, 22);
+        BackColor = Theme.Charcoal;
         ForeColor = Theme.TextMain;
         Font = Theme.MakeText(9.5f);
         DoubleBuffered = true;
@@ -480,9 +485,9 @@ public sealed class MainForm : Form
                     else if (right) m.Result = (IntPtr)11;
                     else if (top) m.Result = (IntPtr)12;
                     else if (bottom) m.Result = (IntPtr)15;
-                    else if (p.Y < 84) m.Result = (IntPtr)2;
+                    else if (p.Y < 72) m.Result = (IntPtr)2;
                 }
-                else if (WindowState == FormWindowState.Maximized && p.Y < 84)
+                else if (WindowState == FormWindowState.Maximized && p.Y < 72)
                 {
                     m.Result = (IntPtr)2;
                 }
@@ -679,39 +684,25 @@ public sealed class MainForm : Form
 
     private void BuildUi()
     {
-        _chkAutostart = new ToggleSwitch
-        {
-            Text = "Autostart",
-            Location = new Point(370, 34),
-            Size = new Size(104, 26),
-            Font = Theme.MakeSemibold(8.2f)
-        };
-        _chkAutostart.CheckedChanged += ChkAutostart_CheckedChanged;
-        Controls.Add(_chkAutostart);
-
         _btnGuide = new ThemedButton
         {
             Text = "Panduan",
             Icon = IconType.Info,
-            Location = new Point(536, 34),
-            Size = new Size(88, 26),
-            Font = Theme.MakeSemibold(8.2f)
+            Visible = false,
+            Size = new Size(1, 1)
         };
-        _btnGuide.Click += (_, _) =>
-        {
-            if (!Visible) RestoreFromTray();
-            using var guide = new GuideForm();
-            DialogHelper.ShowDialog(guide, this);
-        };
+        _btnGuide.Click += (_, _) => ShowGuideDialog();
         Controls.Add(_btnGuide);
 
         _updateTip = new ToolTip();
         _btnUpdate = new ThemedButton
         {
             Icon = IconType.Refresh,
-            Location = new Point(332, 34),
-            Size = new Size(28, 26),
-            Radius = 13f
+            Style = ButtonStyle.Ghost,
+            Radius = 8f,
+            IconSize = 16f,
+            Size = new Size(30, 30),
+            Visible = false
         };
         _updateTip.SetToolTip(_btnUpdate, "Cek update (versi sekarang v" + UpdateChecker.CurrentVersionText + ")");
         _btnUpdate.Click += async (_, _) =>
@@ -725,37 +716,51 @@ public sealed class MainForm : Form
         _btnOptions = new ThemedButton
         {
             Icon = IconType.Gear,
-            Location = new Point(496, 34),
-            Size = new Size(28, 26),
-            Radius = 13f
+            Style = ButtonStyle.Ghost,
+            Radius = 8f,
+            IconSize = 17f,
+            Size = new Size(30, 30)
         };
         _optionsTip.SetToolTip(_btnOptions, "Opsi: mulai diminimalkan, auto-off, hotkey");
         _btnOptions.Click += (_, _) => ShowOptionsDialog();
         Controls.Add(_btnOptions);
 
+        _btnMore = new ThemedButton
+        {
+            Icon = IconType.More,
+            Style = ButtonStyle.Ghost,
+            Radius = 8f,
+            IconSize = 18f,
+            Size = new Size(30, 30)
+        };
+        var moreTip = new ToolTip();
+        moreTip.SetToolTip(_btnMore, "Lainnya: cek update, panduan, info EC");
+        _btnMore.Click += (_, _) => ShowMoreMenu();
+        Controls.Add(_btnMore);
+
         var windowTip = new ToolTip();
-        _btnMin = new WindowButton { Kind = WindowButtonKind.Minimize };
+        _btnMin = new WindowButton { Kind = WindowButtonKind.Minimize, Size = new Size(32, 30) };
         _btnMin.Click += (_, _) => HideToTray();
         windowTip.SetToolTip(_btnMin, "Sembunyikan ke tray");
         Controls.Add(_btnMin);
 
-        _btnMax = new WindowButton { Kind = WindowButtonKind.Maximize };
+        _btnMax = new WindowButton { Kind = WindowButtonKind.Maximize, Size = new Size(32, 30) };
         _btnMax.Click += (_, _) => ToggleMaximize();
         windowTip.SetToolTip(_btnMax, "Maximize / restore");
         Controls.Add(_btnMax);
 
-        _btnClose = new WindowButton { Kind = WindowButtonKind.Close };
+        _btnClose = new WindowButton { Kind = WindowButtonKind.Close, Size = new Size(32, 30) };
         _btnClose.Click += (_, _) => Close();
         windowTip.SetToolTip(_btnClose, "Keluar");
         Controls.Add(_btnClose);
 
         _lblEc = new StatusLine
         {
-            Location = new Point(22, 62),
-            Size = new Size(616, 16),
+            Location = new Point(22, 45),
+            Size = new Size(616, 18),
             Text = "Memeriksa EC…",
             GreenText = true,
-            Font = Theme.MakeText(8f)
+            Font = Theme.MakeText(9f)
         };
         Controls.Add(_lblEc);
 
@@ -763,12 +768,9 @@ public sealed class MainForm : Form
         BuildModeCard();
         BuildSettingsCard();
         BuildManualCard();
+        ApplySectionVisibility(false, false);
 
-        _viz = new VizPanel
-        {
-            Location = new Point(16, 442),
-            Size = new Size(628, 30)
-        };
+        _viz = new VizPanel();
         Controls.Add(_viz);
 
         _btnStart = new ThemedButton
@@ -776,9 +778,10 @@ public sealed class MainForm : Form
             Text = "Mulai",
             Icon = IconType.Play,
             Style = ButtonStyle.Primary,
-            Location = new Point(16, 478),
-            Size = new Size(146, 34),
-            Font = Theme.MakeSemibold(9f)
+            Radius = 12f,
+            IconSize = 15f,
+            IconGap = 8f,
+            Font = Theme.MakeSemibold(10.5f)
         };
         _btnStart.Click += (_, _) => StartRunning();
         Controls.Add(_btnStart);
@@ -787,9 +790,12 @@ public sealed class MainForm : Form
         {
             Text = "Berhenti",
             Icon = IconType.Stop,
-            Location = new Point(170, 478),
-            Size = new Size(146, 34),
-            Font = Theme.MakeSemibold(9f)
+            Style = ButtonStyle.Primary,
+            Radius = 12f,
+            IconSize = 14f,
+            IconGap = 8f,
+            Font = Theme.MakeSemibold(10.5f),
+            Visible = false
         };
         _btnStop.Click += (_, _) => StopRunning();
         Controls.Add(_btnStop);
@@ -798,9 +804,11 @@ public sealed class MainForm : Form
         {
             Text = "Tes Lampu",
             Icon = IconType.Bulb,
-            Location = new Point(324, 478),
-            Size = new Size(146, 34),
-            Font = Theme.MakeSemibold(9f)
+            Style = ButtonStyle.Glass,
+            Radius = 12f,
+            IconSize = 15f,
+            IconGap = 8f,
+            Font = Theme.MakeSemibold(10f)
         };
         _btnTest.Click += BtnTest_Click;
         Controls.Add(_btnTest);
@@ -809,20 +817,19 @@ public sealed class MainForm : Form
         {
             Text = "Info EC",
             Icon = IconType.Info,
-            Location = new Point(478, 478),
-            Size = new Size(146, 34),
-            Font = Theme.MakeSemibold(9f)
+            Visible = false,
+            Size = new Size(1, 1)
         };
         _btnDiag.Click += BtnDiag_Click;
         Controls.Add(_btnDiag);
 
         _lblStatus = new StatusLine
         {
-            Location = new Point(18, 518),
-            Size = new Size(470, 22),
+            Location = new Point(18, 588),
+            Size = new Size(460, 18),
             Text = "Siap.",
             GreenText = false,
-            Font = Theme.MakeText(8.8f)
+            Font = Theme.MakeText(8.6f)
         };
         Controls.Add(_lblStatus);
 
@@ -832,77 +839,96 @@ public sealed class MainForm : Form
             Font = Theme.MakeSemibold(8.2f),
             ForeColor = Theme.Gold,
             BackColor = Color.Transparent,
-            Location = new Point(490, 518),
-            Size = new Size(152, 22),
+            Location = new Point(492, 588),
+            Size = new Size(150, 18),
             TextAlign = ContentAlignment.MiddleRight
         };
         Controls.Add(_lblCreator);
         LayoutUi();
     }
 
-    private readonly IconGlyph[] _setIcons = new IconGlyph[4];
-    private readonly Label[] _setLabels = new Label[4];
+    private void ShowGuideDialog()
+    {
+        if (!Visible) RestoreFromTray();
+        using var guide = new GuideForm();
+        DialogHelper.ShowDialog(guide, this);
+    }
+
+    private void ShowMoreMenu()
+    {
+        var menu = new ContextMenuStrip
+        {
+            Renderer = new ToolStripProfessionalRenderer(new DarkColorTable()) { RoundedEdges = false },
+            BackColor = Theme.Surface,
+            ForeColor = Theme.TextMain,
+            ShowImageMargin = false,
+            Padding = new Padding(4),
+            Font = Theme.MakeText(9.5f),
+            MinimumSize = new Size(190, 0)
+        };
+        _moreUpdateItem = new ToolStripMenuItem(_availableUpdate != null ? $"Update ke v{_availableUpdate.VersionText}" : "Cek update")
+        {
+            ForeColor = _availableUpdate != null ? Theme.GoldLight : Theme.TextMain,
+            AutoSize = false,
+            Height = 30,
+            Width = 190,
+            Padding = new Padding(8, 0, 8, 0)
+        };
+        _moreUpdateItem.Click += async (_, _) =>
+        {
+            if (_availableUpdate != null) await ShowUpdateDialogAsync();
+            else await CheckForUpdatesAsync(true);
+        };
+        var guideItem = new ToolStripMenuItem("Panduan")
+        {
+            ForeColor = Theme.TextMain,
+            AutoSize = false,
+            Height = 30,
+            Width = 190,
+            Padding = new Padding(8, 0, 8, 0)
+        };
+        guideItem.Click += (_, _) => ShowGuideDialog();
+        var diagItem = new ToolStripMenuItem("Info EC")
+        {
+            ForeColor = Theme.TextMain,
+            AutoSize = false,
+            Height = 30,
+            Width = 190,
+            Padding = new Padding(8, 0, 8, 0)
+        };
+        diagItem.Click += (_, _) => BtnDiag_Click(this, EventArgs.Empty);
+        menu.Items.Add(_moreUpdateItem);
+        menu.Items.Add(guideItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(diagItem);
+        menu.Closed += (_, _) =>
+        {
+            Invalidate();
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try { BeginInvoke(new Action(() => menu.Dispose())); } catch { }
+            }
+        };
+        menu.Show(_btnMore, new Point(_btnMore.Width - 190, _btnMore.Height + 4));
+    }
 
     private void BuildAudioCard()
     {
         _cardAudio = new GlassCard
         {
-            Title = "Sumber Audio",
-            Icon = IconType.Headphone,
-            Location = new Point(16, 84),
-            Size = new Size(628, 78)
+            Title = "Sumber audio",
+            Location = new Point(18, 74),
+            Size = new Size(624, 66)
         };
         var card = _cardAudio;
         Controls.Add(card);
 
-        _lblPreset = new Label
-        {
-            Text = "Preset",
-            Font = Theme.MakeText(8f),
-            ForeColor = Theme.TextDim,
-            BackColor = Color.Transparent,
-            Location = new Point(286, 11),
-            Size = new Size(40, 18)
-        };
-        card.Controls.Add(_lblPreset);
-
-        _cmbPreset = new ThemedComboBox
-        {
-            Location = new Point(330, 6),
-            Size = new Size(130, 26),
-            Font = Theme.MakeText(8.2f)
-        };
-        _cmbPreset.SelectedIndexChanged += CmbPreset_SelectedIndexChanged;
-        card.Controls.Add(_cmbPreset);
-
-        _btnSavePreset = new ThemedButton
-        {
-            Text = "Simpan",
-            Icon = IconType.Save,
-            Location = new Point(430, 6),
-            Size = new Size(70, 26),
-            Font = Theme.MakeSemibold(8f)
-        };
-        _btnSavePreset.Click += BtnSavePreset_Click;
-        card.Controls.Add(_btnSavePreset);
-
-        _btnDelPreset = new ThemedButton
-        {
-            Text = "Hapus",
-            Icon = IconType.Trash,
-            Location = new Point(504, 6),
-            Size = new Size(62, 26),
-            Font = Theme.MakeSemibold(8f)
-        };
-        _btnDelPreset.Click += BtnDelPreset_Click;
-        card.Controls.Add(_btnDelPreset);
-
         _cmbDevice = new ThemedComboBox
         {
-            Location = new Point(12, 40),
-            Size = new Size(516, 30),
+            Location = new Point(0, 24),
+            Size = new Size(586, 36),
             LeadingIcon = IconType.Headphone,
-            Font = Theme.MakeText(9f)
+            Font = Theme.MakeText(10.2f)
         };
         _cmbDevice.SelectedIndexChanged += (_, _) => ScheduleSave();
         card.Controls.Add(_cmbDevice);
@@ -910,63 +936,170 @@ public sealed class MainForm : Form
         _btnRefresh = new ThemedButton
         {
             Icon = IconType.Refresh,
-            Location = new Point(538, 41),
-            Size = new Size(28, 28)
+            Style = ButtonStyle.Ghost,
+            Radius = 8f,
+            IconSize = 16f,
+            Location = new Point(594, 27),
+            Size = new Size(30, 30)
         };
         _btnRefresh.Click += (_, _) => LoadAudioDevices();
         card.Controls.Add(_btnRefresh);
         _refreshTip = new ToolTip();
         _refreshTip.SetToolTip(_btnRefresh, "Muat ulang daftar perangkat audio");
-
-        _miniEq = new MiniEq
-        {
-            Location = new Point(580, 44),
-            Size = new Size(18, 22)
-        };
-        card.Controls.Add(_miniEq);
     }
 
     private void BuildModeCard()
     {
         _cardMode = new GlassCard
         {
-            Title = "Mode",
-            Icon = IconType.Gear,
-            Location = new Point(16, 168),
-            Size = new Size(628, 58)
+            Location = new Point(18, 148),
+            Size = new Size(624, 68)
         };
         var card = _cardMode;
         Controls.Add(card);
 
+        _lblMode = new Label
+        {
+            Text = "Mode",
+            ForeColor = Theme.TextMain,
+            BackColor = Color.Transparent,
+            Font = Theme.MakeSemibold(9.4f),
+            Location = new Point(2, 1),
+            Size = new Size(120, 20)
+        };
+        card.Controls.Add(_lblMode);
+
         _cmbMode = new ThemedComboBox
         {
-            Location = new Point(96, 15),
-            Size = new Size(226, 28),
-            LeadingIcon = IconType.Link,
-            Font = Theme.MakeText(8.8f)
+            Location = new Point(0, 24),
+            Size = new Size(300, 36),
+            Font = Theme.MakeText(10.2f)
         };
-        _cmbMode.AddItems("Kedip saat Beat (Blink)", "Pulsa Bass (Pulse)", "Manual (Slider)");
+        _cmbMode.AddItems("Blink", "Pulse", "Manual");
         _cmbMode.SelectedIndex = 0;
         _cmbMode.SelectedIndexChanged += CmbMode_SelectedIndexChanged;
         card.Controls.Add(_cmbMode);
 
+        _lblPreset = new Label
+        {
+            Text = "Preset",
+            ForeColor = Theme.TextMain,
+            BackColor = Color.Transparent,
+            Font = Theme.MakeSemibold(9.4f),
+            Location = new Point(320, 1),
+            Size = new Size(120, 20)
+        };
+        card.Controls.Add(_lblPreset);
+
+        _cmbPreset = new ThemedComboBox
+        {
+            Location = new Point(318, 24),
+            Size = new Size(240, 36),
+            Font = Theme.MakeText(10.2f)
+        };
+        _cmbPreset.SelectedIndexChanged += CmbPreset_SelectedIndexChanged;
+        card.Controls.Add(_cmbPreset);
+
+        _btnSavePreset = new ThemedButton
+        {
+            Icon = IconType.Save,
+            Style = ButtonStyle.Ghost,
+            Radius = 8f,
+            IconSize = 16f,
+            Location = new Point(562, 28),
+            Size = new Size(28, 28)
+        };
+        _optionsTip.SetToolTip(_btnSavePreset, "Simpan preset");
+        _btnSavePreset.Click += BtnSavePreset_Click;
+        card.Controls.Add(_btnSavePreset);
+
+        _btnDelPreset = new ThemedButton
+        {
+            Icon = IconType.Trash,
+            Style = ButtonStyle.Ghost,
+            Radius = 8f,
+            IconSize = 16f,
+            Location = new Point(594, 28),
+            Size = new Size(28, 28)
+        };
+        _optionsTip.SetToolTip(_btnDelPreset, "Hapus preset");
+        _btnDelPreset.Click += BtnDelPreset_Click;
+        card.Controls.Add(_btnDelPreset);
+
+        _optionsTip.SetToolTip(_cmbMode,
+            "Blink: menyala saat beat lalu memudar halus.\nPulse: terang mengikuti bass.\nManual: atur langsung lewat slider.");
+    }
+
+    private void BuildSettingsCard()
+    {
+        _cardSettings = new GlassCard
+        {
+            Location = new Point(18, 224),
+            Size = new Size(624, 128)
+        };
+        var card = _cardSettings;
+        Controls.Add(card);
+
+        AddSliderRow(card, 0, "Sensitivitas", 12, 40, 18, "1.8×", out _trkSens, out _lblSens);
+        _trkSens.ValueChanged += (_, _) =>
+        {
+            Volatile.Write(ref _sensitivityX10, _trkSens.Value);
+            _lblSens.Text = $"{_trkSens.Value / 10.0:0.0}×";
+            ScheduleSave();
+        };
+
+        AddSliderRow(card, 1, "Kecerahan", 60, LedController.DutyMax, LedController.DutyMax, "100%",
+            out _trkBright, out _lblBright);
+        _trkBright.ValueChanged += (_, _) =>
+        {
+            Volatile.Write(ref _maxDuty, _trkBright.Value);
+            int pct = (int)Math.Round(_trkBright.Value * 100.0 / LedController.DutyMax);
+            _lblBright.Text = $"{pct}%";
+            ScheduleSave();
+        };
+
+        AddSliderRow(card, 2, "Fade out", 60, 600, 250, "250 ms", out _trkFade, out _lblFade);
+        _trkFade.ValueChanged += (_, _) =>
+        {
+            Volatile.Write(ref _fadeMs, _trkFade.Value);
+            _lblFade.Text = $"{_trkFade.Value} ms";
+            ScheduleSave();
+        };
+
+        AddSliderRow(card, 3, "Jarak min.", 80, 350, 120, "120 ms", out _trkInterval, out _lblInterval);
+        _trkInterval.ValueChanged += (_, _) =>
+        {
+            Volatile.Write(ref _minIntervalMs, _trkInterval.Value);
+            _lblInterval.Text = $"{_trkInterval.Value} ms";
+            ScheduleSave();
+        };
+
+        _toggleAdvanced = new SectionToggle
+        {
+            Text = "Pengaturan lanjutan",
+            Location = new Point(0, 94),
+            Size = new Size(624, 32)
+        };
+        _toggleAdvanced.Toggled += (_, _) => OnSectionToggled();
+        card.Controls.Add(_toggleAdvanced);
+
         _lblIdle = new Label
         {
             Text = "Saat diam",
-            ForeColor = Theme.TextDim,
+            ForeColor = Theme.TextMain,
             BackColor = Color.Transparent,
-            Font = Theme.MakeText(8.2f),
-            Location = new Point(332, 19),
-            Size = new Size(64, 18)
+            Font = Theme.MakeSemibold(9.4f),
+            Location = new Point(2, 229),
+            Size = new Size(144, 24)
         };
         card.Controls.Add(_lblIdle);
 
         _cmbIdle = new ThemedComboBox
         {
-            Location = new Point(400, 15),
-            Size = new Size(150, 28),
+            Location = new Point(150, 224),
+            Size = new Size(220, 34),
             LeadingIcon = IconType.Pause,
-            Font = Theme.MakeText(8.8f)
+            Font = Theme.MakeText(9.8f)
         };
         _cmbIdle.AddItems("Mati (0x00)", "Redup (0x5C)");
         _cmbIdle.SelectedIndex = 0;
@@ -976,84 +1109,32 @@ public sealed class MainForm : Form
             ScheduleSave();
         };
         card.Controls.Add(_cmbIdle);
+        _optionsTip.SetToolTip(_cmbIdle, "Kondisi lampu saat tidak ada beat (mode Blink).");
 
-        _optionsTip.SetToolTip(_cmbMode,
-            "Kedip saat Beat: menyala saat beat lalu memudar halus.\nPulsa Bass: terang mengikuti bass.\nManual: atur langsung lewat slider.");
-        _optionsTip.SetToolTip(_cmbIdle, "Kondisi lampu saat tidak ada beat (mode Kedip).");
+        _chkAutostart = new ToggleSwitch
+        {
+            Text = "Autostart",
+            Location = new Point(150, 264),
+            Size = new Size(160, 26),
+            Font = Theme.MakeSemibold(9.2f)
+        };
+        _chkAutostart.CheckedChanged += ChkAutostart_CheckedChanged;
+        card.Controls.Add(_chkAutostart);
     }
 
-    private void BuildSettingsCard()
-    {
-        _cardSettings = new GlassCard
-        {
-            Title = "Pengaturan Beat / Pulsa",
-            Icon = IconType.Wave,
-            Location = new Point(16, 232),
-            Size = new Size(628, 132)
-        };
-        var card = _cardSettings;
-        Controls.Add(card);
-
-        AddSettingRow(card, 0, IconType.Wave, "Sensitivitas", 12, 40, 18, "1.8×",
-            out _trkSens, out _lblSens);
-        _trkSens.ValueChanged += (_, _) =>
-        {
-            Volatile.Write(ref _sensitivityX10, _trkSens.Value);
-            _lblSens.Text = $"{_trkSens.Value / 10.0:0.0}×";
-            ScheduleSave();
-        };
-
-        AddSettingRow(card, 1, IconType.Clock, "Fade out", 60, 600, 250, "250 ms",
-            out _trkFade, out _lblFade);
-        _trkFade.ValueChanged += (_, _) =>
-        {
-            Volatile.Write(ref _fadeMs, _trkFade.Value);
-            _lblFade.Text = $"{_trkFade.Value} ms";
-            ScheduleSave();
-        };
-
-        AddSettingRow(card, 2, IconType.Bracket, "Jarak min.", 80, 350, 120, "120 ms",
-            out _trkInterval, out _lblInterval);
-        _trkInterval.ValueChanged += (_, _) =>
-        {
-            Volatile.Write(ref _minIntervalMs, _trkInterval.Value);
-            _lblInterval.Text = $"{_trkInterval.Value} ms";
-            ScheduleSave();
-        };
-
-        AddSettingRow(card, 3, IconType.Sun, "Terang maks", 60, LedController.DutyMax, LedController.DutyMax, "0xB8 (100%)",
-            out _trkBright, out _lblBright);
-        _trkBright.ValueChanged += (_, _) =>
-        {
-            Volatile.Write(ref _maxDuty, _trkBright.Value);
-            int pct = (int)Math.Round(_trkBright.Value * 100.0 / LedController.DutyMax);
-            _lblBright.Text = $"0x{_trkBright.Value:X2} ({pct}%)";
-            ScheduleSave();
-        };
-    }
-
-    private void AddSettingRow(GlassCard card, int index, IconType icon, string label, int min, int max, int value,
+    private void AddSliderRow(GlassCard card, int index, string label, int min, int max, int value,
         string badge, out ThemedTrackBar trk, out ValueBadge valLabel)
     {
-        var iconCtl = new IconGlyph
-        {
-            Icon = icon,
-            Location = new Point(14, 36),
-            Size = new Size(14, 14)
-        };
-        _setIcons[index] = iconCtl;
-        card.Controls.Add(iconCtl);
-
         var labelCtl = new Label
         {
             Text = label,
             ForeColor = Theme.TextMain,
             BackColor = Color.Transparent,
-            Font = Theme.MakeText(8.5f),
-            Location = new Point(32, 32),
-            Size = new Size(88, 20)
+            Font = Theme.MakeSemibold(9.4f),
+            Location = new Point(2, 3),
+            Size = new Size(144, 24)
         };
-        _setLabels[index] = labelCtl;
+        _sliderLabels[index] = labelCtl;
         card.Controls.Add(labelCtl);
 
         trk = new ThemedTrackBar
@@ -1061,17 +1142,16 @@ public sealed class MainForm : Form
             Minimum = min,
             Maximum = max,
             Value = value,
-            Location = new Point(122, 30),
-            Size = new Size(300, 24)
+            Location = new Point(150, 0),
+            Size = new Size(300, 44)
         };
         card.Controls.Add(trk);
 
         valLabel = new ValueBadge
         {
             Text = badge,
-            Font = Theme.MakeSemibold(8f),
-            Location = new Point(508, 31),
-            Size = new Size(76, 22)
+            Location = new Point(500, 3),
+            Size = new Size(84, 24)
         };
         card.Controls.Add(valLabel);
     }
@@ -1080,21 +1160,28 @@ public sealed class MainForm : Form
     {
         _cardManual = new GlassCard
         {
-            Title = "Kontrol Manual",
-            Icon = IconType.Touch,
-            Location = new Point(16, 370),
-            Size = new Size(628, 74)
+            Location = new Point(18, 360),
+            Size = new Size(624, 34)
         };
         var card = _cardManual;
         Controls.Add(card);
+
+        _toggleManual = new SectionToggle
+        {
+            Text = "Kontrol manual",
+            Location = new Point(0, 0),
+            Size = new Size(624, 32)
+        };
+        _toggleManual.Toggled += (_, _) => OnSectionToggled();
+        card.Controls.Add(_toggleManual);
 
         _trkManual = new ThemedTrackBar
         {
             Minimum = 0,
             Maximum = 100,
             Value = 100,
-            Location = new Point(14, 36),
-            Size = new Size(280, 26)
+            Location = new Point(0, 36),
+            Size = new Size(500, 44)
         };
         _trkManual.ValueChanged += TrkManual_ValueChanged;
         card.Controls.Add(_trkManual);
@@ -1102,9 +1189,8 @@ public sealed class MainForm : Form
         _lblManual = new ValueBadge
         {
             Text = "100% (0xB8)",
-            Font = Theme.MakeSemibold(8f),
-            Location = new Point(508, 38),
-            Size = new Size(78, 22)
+            Location = new Point(516, 39),
+            Size = new Size(84, 24)
         };
         card.Controls.Add(_lblManual);
 
@@ -1112,9 +1198,13 @@ public sealed class MainForm : Form
         {
             Text = "Mati",
             Icon = IconType.Stop,
-            Location = new Point(24, 36),
-            Size = new Size(60, 28),
-            Font = Theme.MakeSemibold(8.2f)
+            Style = ButtonStyle.Glass,
+            Radius = 9f,
+            IconSize = 13f,
+            IconGap = 5f,
+            Location = new Point(0, 86),
+            Size = new Size(92, 32),
+            Font = Theme.MakeSemibold(8.8f)
         };
         _btnOff.Click += (_, _) => SetManualSlider(0);
         card.Controls.Add(_btnOff);
@@ -1123,9 +1213,13 @@ public sealed class MainForm : Form
         {
             Text = "Redup",
             Icon = IconType.Bulb,
-            Location = new Point(154, 36),
-            Size = new Size(70, 28),
-            Font = Theme.MakeSemibold(8.2f)
+            Style = ButtonStyle.Glass,
+            Radius = 9f,
+            IconSize = 13f,
+            IconGap = 5f,
+            Location = new Point(100, 86),
+            Size = new Size(92, 32),
+            Font = Theme.MakeSemibold(8.8f)
         };
         _btnDim.Click += (_, _) => SetManualSlider((int)Math.Round(LedController.DutyDim * 100.0 / LedController.DutyMax));
         card.Controls.Add(_btnDim);
@@ -1134,9 +1228,13 @@ public sealed class MainForm : Form
         {
             Text = "Terang",
             Icon = IconType.Sun,
-            Location = new Point(284, 36),
-            Size = new Size(72, 28),
-            Font = Theme.MakeSemibold(8.2f)
+            Style = ButtonStyle.Glass,
+            Radius = 9f,
+            IconSize = 13f,
+            IconGap = 5f,
+            Location = new Point(200, 86),
+            Size = new Size(92, 32),
+            Font = Theme.MakeSemibold(8.8f)
         };
         _btnHigh.Click += (_, _) => SetManualSlider(100);
         card.Controls.Add(_btnHigh);
@@ -1145,6 +1243,52 @@ public sealed class MainForm : Form
         _refreshTip.SetToolTip(_btnOff, "Matikan lampu (0%)");
         _refreshTip.SetToolTip(_btnDim, "Redup sedang (50%)");
         _refreshTip.SetToolTip(_btnHigh, "Terang penuh (100%)");
+    }
+
+    private void ApplySectionVisibility(bool advanced, bool manual)
+    {
+        if (_toggleAdvanced == null || _toggleManual == null) return;
+        _toggleAdvanced.Expanded = advanced;
+        _toggleManual.Expanded = manual;
+        Control[] advControls =
+        {
+            _trkFade, _lblFade, _sliderLabels[2], _trkInterval, _lblInterval, _sliderLabels[3],
+            _lblIdle, _cmbIdle, _chkAutostart
+        };
+        foreach (var c in advControls)
+            if (c != null) c.Visible = advanced;
+        Control[] manControls = { _trkManual, _lblManual, _btnOff, _btnDim, _btnHigh };
+        foreach (var c in manControls)
+            if (c != null) c.Visible = manual;
+    }
+
+    private void OnSectionToggled()
+    {
+        if (_toggleAdvanced == null || _toggleManual == null) return;
+        bool adv = _toggleAdvanced.Expanded;
+        bool man = _toggleManual.Expanded;
+        ApplySectionVisibility(adv, man);
+        int newBase = BaseHeight + (adv ? 168 : 0) + (man ? 88 : 0);
+        int oldBase = _baseHeight;
+        int oldH = ClientSize.Height;
+        _baseHeight = newBase;
+        int targetH = oldH + (newBase - oldBase);
+        var wa = Screen.FromControl(this).WorkingArea;
+        int maxH = Math.Max(newBase, wa.Height - 16);
+        targetH = Math.Clamp(targetH, newBase, maxH);
+        MinimumSize = new Size(640, newBase);
+        if (WindowState == FormWindowState.Normal)
+        {
+            _layoutW = _layoutH = -1;
+            ClientSize = new Size(ClientSize.Width, targetH);
+        }
+        else
+        {
+            _layoutW = _layoutH = -1;
+        }
+        LayoutUi();
+        RebuildBackground();
+        Invalidate();
     }
 
     private void BeginInteractiveResize()
@@ -1266,9 +1410,17 @@ public sealed class MainForm : Form
     private void LayoutUi()
     {
         if (_cardAudio == null || _cardMode == null || _cardSettings == null || _cardManual == null ||
-            _btnGuide == null || _btnUpdate == null || _btnOptions == null || _chkAutostart == null ||
-            _btnStart == null || _viz == null || _lblEc == null || _lblStatus == null ||
-            _lblCreator == null || _btnMin == null || _btnMax == null || _btnClose == null)
+            _btnGuide == null || _btnUpdate == null || _btnOptions == null || _btnMore == null || _chkAutostart == null ||
+            _btnStart == null || _btnStop == null || _btnTest == null || _btnDiag == null || _viz == null ||
+            _lblEc == null || _lblStatus == null || _lblCreator == null || _btnMin == null || _btnMax == null ||
+            _btnClose == null || _toggleAdvanced == null || _toggleManual == null || _lblMode == null ||
+            _lblPreset == null || _cmbDevice == null || _btnRefresh == null || _cmbMode == null ||
+            _cmbPreset == null || _btnSavePreset == null || _btnDelPreset == null || _cmbIdle == null ||
+            _lblIdle == null || _trkSens == null || _trkBright == null || _trkFade == null ||
+            _trkInterval == null || _trkManual == null || _lblSens == null || _lblBright == null ||
+            _lblFade == null || _lblInterval == null || _lblManual == null ||
+            _sliderLabels[0] == null || _sliderLabels[1] == null || _sliderLabels[2] == null ||
+            _sliderLabels[3] == null)
             return;
 
         int w = ClientSize.Width;
@@ -1279,107 +1431,97 @@ public sealed class MainForm : Form
         _layoutH = h;
         SuspendLayout();
 
-        const int side = 16;
-        int cardW = Math.Max(200, w - side * 2);
+        const int side = 18;
+        int cardW = Math.Max(240, w - side * 2);
 
-        _btnClose.Location = new Point(w - 8 - _btnClose.Width, 6);
-        _btnMax.Location = new Point(_btnClose.Left - _btnMax.Width - 2, 6);
-        _btnMin.Location = new Point(_btnMax.Left - _btnMin.Width - 2, 6);
+        const int headerY = 10;
+        _btnClose.Size = new Size(32, 30);
+        _btnMax.Size = new Size(32, 30);
+        _btnMin.Size = new Size(32, 30);
+        _btnClose.Location = new Point(w - 10 - _btnClose.Width, headerY);
+        _btnMax.Location = new Point(_btnClose.Left - _btnMax.Width, headerY);
+        _btnMin.Location = new Point(_btnMax.Left - _btnMin.Width, headerY);
+        _btnMore.SetBounds(_btnMin.Left - 4 - 30, headerY, 30, 30);
+        _btnOptions.SetBounds(_btnMore.Left - 2 - 30, headerY, 30, 30);
+        _btnUpdate.SetBounds(_btnOptions.Left - 2 - 30, headerY, 30, 30);
+        _btnGuide.SetBounds(0, 0, 1, 1);
 
-        _btnGuide.Location = new Point(w - 18 - _btnGuide.Width, 34);
-        _btnOptions.Location = new Point(_btnGuide.Left - 4 - _btnOptions.Width, 34);
-        _chkAutostart.Location = new Point(_btnOptions.Left - 4 - _chkAutostart.Width, 34);
-        _btnUpdate.Location = new Point(_chkAutostart.Left - 4 - _btnUpdate.Width, 34);
+        _lblEc.SetBounds(22, 45, Math.Max(120, w - 44), 18);
 
-        _lblEc.Location = new Point(22, 62);
-        _lblEc.Size = new Size(Math.Max(80, w - 44), 16);
+        bool adv = _toggleAdvanced.Expanded;
+        bool man = _toggleManual.Expanded;
+        const int hAudio = 66;
+        const int hMode = 68;
+        int hSettings = adv ? 296 : 128;
+        int hManual = man ? 122 : 34;
 
-        const int baseH = 558;
-        int extra = Math.Max(0, h - baseH);
-        int grow = Math.Min(extra, 98);
-        int addAudio = grow * 10 / 98;
-        int addMode = grow * 8 / 98;
-        int addManual = grow * 12 / 98;
-        int addSettings = grow - addAudio - addMode - addManual;
-        int gap = 6 + (extra - grow) / 7;
-        int hAudio = 78 + addAudio;
-        int hMode = 58 + addMode;
-        int hSettings = 132 + addSettings;
-        int hManual = 74 + addManual;
+        int extra = Math.Max(0, h - _baseHeight);
+        int vizGrow = Math.Min(extra, 260);
+        int gap = 8 + (extra - vizGrow) / 6;
+        int hViz = 120 + vizGrow;
 
-        int y1 = 78 + gap;
+        int y1 = 74;
         int y2 = y1 + hAudio + gap;
         int y3 = y2 + hMode + gap;
         int y4 = y3 + hSettings + gap;
         int yViz = y4 + hManual + gap;
-        int yButtons = yViz + 30 + gap;
-        int yStatus = yButtons + 34 + gap;
+        int yButtons = yViz + hViz + gap;
+        int yFooter = yButtons + 50 + gap;
 
         _cardAudio.SetBounds(side, y1, cardW, hAudio);
         _cardMode.SetBounds(side, y2, cardW, hMode);
         _cardSettings.SetBounds(side, y3, cardW, hSettings);
         _cardManual.SetBounds(side, y4, cardW, hManual);
+        _viz.SetBounds(side, yViz, cardW, hViz);
 
-        _viz.Location = new Point(side, yViz);
-        _viz.Size = new Size(cardW, 30);
+        const int btnGap = 12;
+        int primaryW = (int)Math.Round((cardW - btnGap) * 0.68);
+        int secondW = cardW - btnGap - primaryW;
+        _btnStart.SetBounds(side, yButtons, primaryW, 50);
+        _btnStop.SetBounds(side, yButtons, primaryW, 50);
+        _btnTest.SetBounds(side + primaryW + btnGap, yButtons, secondW, 50);
+        _btnDiag.SetBounds(0, 0, 1, 1);
 
-        const int btnGap = 8;
-        int btnW = (cardW - btnGap * 3) / 4;
-        _btnStart.SetBounds(side, yButtons, btnW, 34);
-        _btnStop.SetBounds(side + btnW + btnGap, yButtons, btnW, 34);
-        _btnTest.SetBounds(side + (btnW + btnGap) * 2, yButtons, btnW, 34);
-        _btnDiag.SetBounds(side + (btnW + btnGap) * 3, yButtons, cardW - (btnW + btnGap) * 3, 34);
+        _lblCreator.SetBounds(w - side - 150, yFooter, 150, 18);
+        _lblStatus.SetBounds(side, yFooter, Math.Max(80, _lblCreator.Left - 8 - side), 18);
 
-        _lblCreator.Location = new Point(w - 18 - _lblCreator.Width, yStatus);
-        _lblStatus.Location = new Point(18, yStatus);
-        _lblStatus.Size = new Size(Math.Max(80, _lblCreator.Left - 6 - 18), 22);
+        _cmbDevice.SetBounds(0, 24, Math.Max(120, cardW - 38), 36);
+        _btnRefresh.SetBounds(cardW - 32, 27, 30, 30);
 
-        int aw = cardW;
-        _btnDelPreset.Location = new Point(aw - 12 - _btnDelPreset.Width, 6);
-        _btnSavePreset.Location = new Point(_btnDelPreset.Left - 4 - _btnSavePreset.Width, 6);
-        _cmbPreset.Location = new Point(_btnSavePreset.Left - 4 - _cmbPreset.Width, 6);
-        _lblPreset.Location = new Point(_cmbPreset.Left - 4 - _lblPreset.Width, 10);
-        int audioRow2 = hAudio - 38;
-        _cmbDevice.Location = new Point(12, audioRow2);
-        _miniEq.Location = new Point(aw - 12 - _miniEq.Width, audioRow2 + 4);
-        _btnRefresh.Location = new Point(_miniEq.Left - 4 - _btnRefresh.Width, audioRow2 + 1);
-        _cmbDevice.Size = new Size(Math.Max(120, _btnRefresh.Left - 4 - 12), 30);
+        int leftW = (cardW - 14) / 2;
+        int rightX = leftW + 14;
+        _lblMode.SetBounds(2, 1, Math.Max(80, leftW - 4), 20);
+        _cmbMode.SetBounds(0, 24, leftW, 36);
+        _btnDelPreset.SetBounds(cardW - 28, 28, 28, 28);
+        _btnSavePreset.SetBounds(cardW - 28 - 4 - 28, 28, 28, 28);
+        _cmbPreset.SetBounds(rightX, 24, Math.Max(90, _btnSavePreset.Left - 6 - rightX), 36);
+        _lblPreset.SetBounds(rightX + 2, 1, Math.Max(80, cardW - rightX - 4), 20);
 
-        int modeRow = Math.Max(10, (hMode - 28) / 2);
-        _cmbMode.Location = new Point(96, modeRow);
-        _lblIdle.Location = new Point(332, modeRow + 5);
-        _cmbIdle.Location = new Point(400, modeRow);
-
-        int sw = cardW;
-        int badgeX = sw - 12 - _lblSens.Width;
-        int trackW = Math.Max(80, badgeX - 6 - _trkSens.Left);
-        int rowTop = 30;
-        double rowArea = Math.Max(80, hSettings - rowTop - 4);
-        double spacing = rowArea / 4.0;
-        void PlaceRow(int i, ThemedTrackBar trk, ValueBadge badge)
+        int badgeX = cardW - 86;
+        int trackX = 150;
+        int trackW = Math.Max(100, badgeX - 8 - trackX);
+        void PlaceRow(int index, ThemedTrackBar trk, ValueBadge badge, int rowY)
         {
-            double cy = rowTop + spacing * (i + 0.5);
-            _setIcons[i].Location = new Point(14, (int)Math.Round(cy - 7));
-            _setLabels[i].Location = new Point(32, (int)Math.Round(cy - 10));
-            trk.SetBounds(_trkSens.Left, (int)Math.Round(cy - 12), trackW, 24);
-            badge.SetBounds(badgeX, (int)Math.Round(cy - 11), 76, 22);
+            _sliderLabels[index].SetBounds(2, rowY + 3, 144, 24);
+            trk.SetBounds(trackX, rowY, trackW, 44);
+            badge.SetBounds(badgeX, rowY + 3, 84, 24);
         }
-        PlaceRow(0, _trkSens, _lblSens);
-        PlaceRow(1, _trkFade, _lblFade);
-        PlaceRow(2, _trkInterval, _lblInterval);
-        PlaceRow(3, _trkBright, _lblBright);
+        PlaceRow(0, _trkSens, _lblSens, 0);
+        PlaceRow(1, _trkBright, _lblBright, 46);
+        _toggleAdvanced.SetBounds(0, 94, cardW, 32);
+        PlaceRow(2, _trkFade, _lblFade, 130);
+        PlaceRow(3, _trkInterval, _lblInterval, 176);
+        _lblIdle.SetBounds(2, 229, 144, 24);
+        _cmbIdle.SetBounds(150, 224, Math.Min(240, Math.Max(140, cardW - 152)), 34);
+        _chkAutostart.SetBounds(150, 264, 160, 26);
 
-        int mw4 = cardW;
-        _btnHigh.SetBounds(mw4 - 12 - _btnHigh.Width, 0, _btnHigh.Width, 28);
-        _btnDim.SetBounds(_btnHigh.Left - 6 - _btnDim.Width, 0, _btnDim.Width, 28);
-        _btnOff.SetBounds(_btnDim.Left - 6 - _btnOff.Width, 0, _btnOff.Width, 28);
-        int badge4X = _btnOff.Left - 8 - _lblManual.Width;
-        int manualRow = 30 + Math.Max(0, (hManual - 30 - 6 - 28) / 2);
-        _trkManual.SetBounds(14, manualRow + 1, Math.Max(80, badge4X - 6 - 14), 26);
-        _lblManual.SetBounds(badge4X, manualRow + 3, 78, 22);
-        _btnOff.Top = manualRow;
-        _btnDim.Top = manualRow;
-        _btnHigh.Top = manualRow;
+        _toggleManual.SetBounds(0, 0, cardW, 32);
+        _trkManual.SetBounds(0, 36, Math.Max(120, cardW - 92), 44);
+        _lblManual.SetBounds(cardW - 84, 39, 84, 24);
+        _btnOff.SetBounds(0, 86, 92, 32);
+        _btnDim.SetBounds(100, 86, 92, 32);
+        _btnHigh.SetBounds(200, 86, 92, 32);
+
         ResumeLayout(false);
     }
 
@@ -1399,84 +1541,11 @@ public sealed class MainForm : Form
         var rect = new Rectangle(0, 0, w, h);
 
         using (var baseGrad = new LinearGradientBrush(rect,
-                   Color.FromArgb(12, 20, 38),
-                   Color.FromArgb(4, 6, 12),
-                   60f))
-        {
-            g.FillRectangle(baseGrad, rect);
-        }
-
-        using (var path = new GraphicsPath())
-        {
-            path.AddEllipse(new RectangleF(w * 0.42f, -h * 0.26f, w * 0.95f, h * 0.86f));
-            using var pgb = new PathGradientBrush(path)
-            {
-                CenterColor = Color.FromArgb(165, 246, 178, 74),
-                SurroundColors = new[] { Color.FromArgb(0, 246, 178, 74) },
-                CenterPoint = new PointF(w * 0.88f, h * 0.08f)
-            };
-            g.FillPath(pgb, path);
-        }
-
-        var origin = new PointF(w * 0.94f, -h * 0.10f);
-        (float angle, float width, int alpha)[] rays =
-        {
-            (-46f, 2.6f, 18), (-34f, 5.0f, 32), (-24f, 3.2f, 24),
-            (-14f, 6.2f, 30), (-4f, 3.0f, 20), (7f, 4.2f, 14), (19f, 2.6f, 10)
-        };
-        foreach (var (angle, width, alpha) in rays)
-        {
-            double a1 = (angle - width / 2f) * Math.PI / 180.0;
-            double a2 = (angle + width / 2f) * Math.PI / 180.0;
-            float len = (float)Math.Sqrt(w * w + h * h) * 1.25f;
-            var pts = new[]
-            {
-                origin,
-                new PointF(origin.X + (float)Math.Cos(a1) * len, origin.Y + (float)Math.Sin(a1) * len),
-                new PointF(origin.X + (float)Math.Cos(a2) * len, origin.Y + (float)Math.Sin(a2) * len)
-            };
-            using var path = new GraphicsPath();
-            path.AddPolygon(pts);
-            using var pgb = new PathGradientBrush(path)
-            {
-                CenterPoint = origin,
-                CenterColor = Color.FromArgb(alpha, 255, 216, 140),
-                SurroundColors = new[]
-                {
-                    Color.FromArgb(0, 255, 216, 140),
-                    Color.FromArgb(0, 255, 216, 140),
-                    Color.FromArgb(0, 255, 216, 140)
-                }
-            };
-            g.FillPath(pgb, path);
-        }
-
-        var rnd = new Random(17);
-        for (int i = 0; i < 34; i++)
-        {
-            float bx = w * (0.46f + (float)rnd.NextDouble() * 0.52f);
-            float by = h * (0.02f + (float)rnd.NextDouble() * 0.46f);
-            float br = 1.4f + (float)rnd.NextDouble() * 5.5f;
-            int alpha = 14 + rnd.Next(34);
-            using var b = new SolidBrush(Color.FromArgb(alpha, 255, 220, 150));
-            g.FillEllipse(b, bx - br, by - br, br * 2f, br * 2f);
-        }
-
-        using (var leftShade = new LinearGradientBrush(rect,
-                   Color.FromArgb(110, 3, 6, 14),
-                   Color.FromArgb(0, 3, 6, 14),
-                   0f))
-        {
-            g.FillRectangle(leftShade, rect);
-        }
-
-        var bottomRect = new RectangleF(0, h * 0.62f, w, h * 0.38f);
-        using (var bottomShade = new LinearGradientBrush(bottomRect,
-                   Color.FromArgb(0, 2, 4, 9),
-                   Color.FromArgb(215, 2, 4, 9),
+                   Color.FromArgb(15, 16, 19),
+                   Color.FromArgb(8, 9, 11),
                    90f))
         {
-            g.FillRectangle(bottomShade, bottomRect);
+            g.FillRectangle(baseGrad, rect);
         }
 
         DrawHeader(g);
@@ -1486,10 +1555,10 @@ public sealed class MainForm : Form
     private void EnsureHeaderStrip()
     {
         if (_headerStrip != null) return;
-        var bmp = new Bitmap(420, 84);
+        var bmp = new Bitmap(420, 72);
         using (var g = Graphics.FromImage(bmp))
         {
-            g.Clear(Color.FromArgb(8, 12, 22));
+            g.Clear(Theme.Charcoal);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             DrawHeader(g);
@@ -1524,7 +1593,7 @@ public sealed class MainForm : Form
         }
         if (_resizing)
         {
-            e.Graphics.Clear(Color.FromArgb(8, 12, 22));
+            e.Graphics.Clear(Theme.Charcoal);
             EnsureHeaderStrip();
             if (e.ClipRectangle.IntersectsWith(new Rectangle(0, 0, _headerStrip.Width, _headerStrip.Height)))
                 e.Graphics.DrawImageUnscaled(_headerStrip, 0, 0);
@@ -1548,41 +1617,51 @@ public sealed class MainForm : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-        using var titleFont = new Font(Theme.FontDisplay, 22f, FontStyle.Italic);
-        const string part1 = "LED ";
+        float baseline = 42f;
+        const float barW = 4f;
+        const float gap = 3f;
+        const float x0 = 20f;
+        float[] heights = { 12f, 20f, 28f, 17f, 24f };
+        using (var barBrush = new LinearGradientBrush(
+                   new RectangleF(x0, 12f, 34f, 30f),
+                   Theme.GoldLight,
+                   Theme.Gold,
+                   90f))
+        {
+            for (int i = 0; i < heights.Length; i++)
+            {
+                float x = x0 + i * (barW + gap);
+                float top = baseline - heights[i];
+                using (var glow = new SolidBrush(Color.FromArgb(38, Theme.Gold)))
+                using (var gp = Theme.RoundRect(new RectangleF(x - 1.5f, top - 1.5f, barW + 3f, heights[i] + 3f), (barW + 3f) / 2f))
+                    g.FillPath(glow, gp);
+                using var p = Theme.RoundRect(new RectangleF(x, top, barW, heights[i]), barW / 2f);
+                g.FillPath(barBrush, p);
+            }
+        }
+
+        using var titleFont = new Font(Theme.FontDisplay, 23f, FontStyle.Regular);
+        var typo = StringFormat.GenericTypographic;
+        const string part1 = "LED";
         const string part2 = "Beat";
-        float x = 22f;
-        float y = 0f;
-        var size1 = g.MeasureString(part1, titleFont);
-        var size2 = g.MeasureString(part2, titleFont);
-
-        using (var shadow = new SolidBrush(Color.FromArgb(130, 0, 0, 0)))
+        float tx = 61f;
+        SizeF s1 = g.MeasureString(part1, titleFont, 1000, typo);
+        SizeF s2 = g.MeasureString(part2, titleFont, 1000, typo);
+        float beatX = tx + s1.Width + 5f;
+        using var sf = new StringFormat(typo)
         {
-            g.DrawString(part1, titleFont, shadow, x + 2f, y + 2.5f);
-            g.DrawString(part2, titleFont, shadow, x + size1.Width - 2f, y + 2.5f);
-        }
-        using (var white = new LinearGradientBrush(
-                   new RectangleF(x, y, size1.Width, size1.Height + 8f),
-                   Color.FromArgb(255, 255, 255),
-                   Color.FromArgb(214, 224, 236),
-                   90f))
-        {
-            g.DrawString(part1, titleFont, white, x, y);
-        }
+            Alignment = StringAlignment.Near,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoClip
+        };
+        using (var white = new SolidBrush(Theme.TextMain))
+            g.DrawString(part1, titleFont, white, new RectangleF(tx, 4f, 200f, 40f), sf);
         using (var gold = new LinearGradientBrush(
-                   new RectangleF(x + size1.Width, y, size2.Width, size2.Height + 8f),
-                   Color.FromArgb(255, 231, 166),
-                   Color.FromArgb(224, 165, 58),
+                   new RectangleF(beatX, 12f, Math.Max(8f, s2.Width), 28f),
+                   Color.FromArgb(255, 204, 104),
+                   Color.FromArgb(238, 148, 20),
                    90f))
-        {
-            g.DrawString(part2, titleFont, gold, x + size1.Width - 2f, y);
-        }
-
-        using (var subFont = new Font(Theme.FontText, 8.5f, FontStyle.Italic))
-        using (var subBrush = new SolidBrush(Color.FromArgb(205, 214, 228)))
-        {
-            g.DrawString("Lampu keyboard mengikuti irama lagu", subFont, subBrush, 23f, 36f);
-        }
+            g.DrawString(part2, titleFont, gold, new RectangleF(beatX, 4f, 200f, 40f), sf);
     }
 
     private void MainForm_Shown(object sender, EventArgs e)
@@ -1608,7 +1687,7 @@ public sealed class MainForm : Form
         if (_preview)
         {
             _led = null;
-            _lblEc.Text = "EC terdeteksi: ITE IT5570 rev 0x02 (port 0x4E)  •  KBLT=0x00 GPCRA1=0x40 DCR1=0xB8 CTR0=0xB8";
+            _lblEc.Text = "Keyboard terhubung — ITE IT5570 rev 0x02 • KBLT=0x00 GPCRA1=0x40 DCR1=0xB8 CTR0=0xB8";
             _lblEc.IsError = false;
         }
         else
@@ -1681,7 +1760,7 @@ public sealed class MainForm : Form
         if (_led != null || _preview)
         {
             if (_modeIndex == 2 && _led != null) ApplyManualFromSlider();
-            ShowStatus("Siap. Pilih sumber audio lalu klik Mulai, atau gunakan slider Kontrol Manual.");
+            ShowStatus("Siap. Pilih sumber audio lalu klik Mulai, atau buka Kontrol manual.");
         }
 
         _updateCts = new CancellationTokenSource();
@@ -1784,6 +1863,7 @@ public sealed class MainForm : Form
     {
         if (_btnUpdate == null) return;
         _btnUpdate.Style = ButtonStyle.Primary;
+        _btnUpdate.Visible = true;
         _btnUpdate.Invalidate();
         _updateTip?.SetToolTip(_btnUpdate, $"Update v{info.VersionText} tersedia — klik untuk memperbarui");
         if (_trayCheckItem != null) _trayCheckItem.Text = $"Update ke v{info.VersionText}";
@@ -1792,7 +1872,8 @@ public sealed class MainForm : Form
     private void ApplyNoUpdateUi()
     {
         if (_btnUpdate == null) return;
-        _btnUpdate.Style = ButtonStyle.Glass;
+        _btnUpdate.Style = ButtonStyle.Ghost;
+        _btnUpdate.Visible = false;
         _btnUpdate.Invalidate();
         _updateTip?.SetToolTip(_btnUpdate, $"Cek update (versi sekarang v{UpdateChecker.CurrentVersionText})");
         if (_trayCheckItem != null) _trayCheckItem.Text = "Cek Update";
@@ -1860,8 +1941,8 @@ public sealed class MainForm : Form
     private void ApplyEcConnected()
     {
         var snap = _led.ReadSnapshot();
-        string via = _led.IsServiceBacked ? "  •  via layanan" : "";
-        _lblEc.Text = $"EC terdeteksi: {_led.Info}  •  KBLT=0x{snap.Kblt:X2} GPCRA1=0x{snap.Gpcra1:X2} DCR1=0x{snap.Dcr1:X2}{via}";
+        string via = _led.IsServiceBacked ? " • via layanan" : "";
+        _lblEc.Text = $"Keyboard terhubung — {_led.Info} • KBLT=0x{snap.Kblt:X2} GPCRA1=0x{snap.Gpcra1:X2} DCR1=0x{snap.Dcr1:X2}{via}";
         _lblEc.IsError = false;
     }
 
@@ -2055,7 +2136,7 @@ public sealed class MainForm : Form
             _trkBright.Value = Math.Clamp(p.MaxDuty, _trkBright.Minimum, _trkBright.Maximum);
             Volatile.Write(ref _maxDuty, _trkBright.Value);
             int pct = (int)Math.Round(_trkBright.Value * 100.0 / LedController.DutyMax);
-            _lblBright.Text = $"0x{_trkBright.Value:X2} ({pct}%)";
+            _lblBright.Text = $"{pct}%";
 
             _trkManual.Value = Math.Clamp(p.ManualPercent, _trkManual.Minimum, _trkManual.Maximum);
             UpdateManualLabel();
@@ -2406,6 +2487,8 @@ public sealed class MainForm : Form
     {
         bool manual = _modeIndex == 2;
         bool ecReady = _led != null || _preview;
+        _btnStart.Visible = !_running;
+        _btnStop.Visible = _running;
         _btnStart.Enabled = ecReady && !manual && !_running && !_busyTest;
         _btnStop.Enabled = _running;
         _btnTest.Enabled = ecReady && !_busyTest;
@@ -2422,9 +2505,9 @@ public sealed class MainForm : Form
 
         _optionsTip.SetToolTip(_cmbMode, _modeIndex switch
         {
-            0 => "Kedip saat Beat: lampu menyala saat beat lalu memudar halus ke kondisi diam.",
-            1 => "Pulsa Bass: terang lampu mengikuti kekuatan bass secara kontinu.",
-            _ => "Manual: atur terang langsung lewat slider Kontrol Manual."
+            0 => "Blink: lampu menyala saat beat lalu memudar halus ke kondisi diam.",
+            1 => "Pulse: terang lampu mengikuti kekuatan bass secara kontinu.",
+            _ => "Manual: atur terang langsung lewat slider Kontrol manual."
         });
         UpdateTrayMenuState();
     }

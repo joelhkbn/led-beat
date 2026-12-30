@@ -5,17 +5,17 @@ namespace LedBeat.Ui;
 
 public sealed class DarkColorTable : ProfessionalColorTable
 {
-    public override Color ToolStripDropDownBackground => Color.FromArgb(16, 22, 36);
-    public override Color ImageMarginGradientBegin => Color.FromArgb(16, 22, 36);
-    public override Color ImageMarginGradientMiddle => Color.FromArgb(16, 22, 36);
-    public override Color ImageMarginGradientEnd => Color.FromArgb(16, 22, 36);
-    public override Color MenuBorder => Color.FromArgb(95, 86, 100, 128);
-    public override Color MenuItemBorder => Color.FromArgb(150, 245, 196, 92);
-    public override Color MenuItemSelected => Color.FromArgb(60, 245, 196, 92);
-    public override Color MenuItemSelectedGradientBegin => Color.FromArgb(60, 245, 196, 92);
-    public override Color MenuItemSelectedGradientEnd => Color.FromArgb(60, 245, 196, 92);
-    public override Color MenuItemPressedGradientBegin => Color.FromArgb(40, 245, 196, 92);
-    public override Color MenuItemPressedGradientEnd => Color.FromArgb(40, 245, 196, 92);
+    public override Color ToolStripDropDownBackground => Color.FromArgb(20, 21, 24);
+    public override Color ImageMarginGradientBegin => Color.FromArgb(20, 21, 24);
+    public override Color ImageMarginGradientMiddle => Color.FromArgb(20, 21, 24);
+    public override Color ImageMarginGradientEnd => Color.FromArgb(20, 21, 24);
+    public override Color MenuBorder => Color.FromArgb(90, Theme.FieldBorder);
+    public override Color MenuItemBorder => Color.FromArgb(150, Theme.Gold);
+    public override Color MenuItemSelected => Color.FromArgb(46, Theme.Gold);
+    public override Color MenuItemSelectedGradientBegin => Color.FromArgb(46, Theme.Gold);
+    public override Color MenuItemSelectedGradientEnd => Color.FromArgb(46, Theme.Gold);
+    public override Color MenuItemPressedGradientBegin => Color.FromArgb(34, Theme.Gold);
+    public override Color MenuItemPressedGradientEnd => Color.FromArgb(34, Theme.Gold);
 }
 
 public sealed class ThemedComboBox : Control
@@ -38,8 +38,8 @@ public sealed class ThemedComboBox : Control
         BackColor = Color.Transparent;
         TabStop = true;
         Cursor = Cursors.Hand;
-        Font = Theme.MakeText(9.5f);
-        Size = new Size(200, 32);
+        Font = Theme.MakeText(10.2f);
+        Size = new Size(200, 36);
     }
 
     public int Count => _items.Count;
@@ -103,24 +103,24 @@ public sealed class ThemedComboBox : Control
 
         bool active = _hover || Focused;
         Color borderColor = !Enabled
-            ? Color.FromArgb(45, 70, 80, 100)
-            : active ? Color.FromArgb(200, 245, 196, 92) : Theme.FieldBorder;
+            ? Color.FromArgb(45, Theme.FieldBorder)
+            : active ? Color.FromArgb(210, Theme.Gold) : Theme.FieldBorder;
 
         using (var fill = new LinearGradientBrush(rect,
-                   Color.FromArgb(Enabled ? 235 : 160, 14, 20, 34),
-                   Color.FromArgb(Enabled ? 235 : 160, 8, 12, 22),
+                   Color.FromArgb(Enabled ? 245 : 170, 25, 26, 30),
+                   Color.FromArgb(Enabled ? 245 : 170, 17, 18, 21),
                    90f))
         {
-            Theme.FillRound(g, rect, 8f, fill);
+            Theme.FillRound(g, rect, 10f, fill);
         }
-        Theme.DrawRound(g, rect, 8f, borderColor, active ? 1.5f : 1.1f);
+        Theme.DrawRound(g, rect, 10f, borderColor, active ? 1.4f : 1.1f);
 
-        float textX = 14f;
+        float textX = 15f;
         if (LeadingIcon != IconType.None)
         {
-            Theme.DrawIcon(g, LeadingIcon, new RectangleF(13f, Height / 2f - 8f, 16f, 16f),
-                Enabled ? Theme.Gold : Theme.TextMuted, 1.7f);
-            textX = 38f;
+            Theme.DrawIcon(g, LeadingIcon, new RectangleF(14f, Height / 2f - 8f, 16f, 16f),
+                Enabled ? Color.FromArgb(215, Theme.TextMain) : Theme.TextMuted, 1.7f);
+            textX = 40f;
         }
 
         string text = SelectedItem?.ToString() ?? "";
@@ -134,8 +134,8 @@ public sealed class ThemedComboBox : Control
         };
         g.DrawString(text, Font, textBrush, textRect, sf);
 
-        Theme.DrawIcon(g, IconType.ChevronDown, new RectangleF(Width - 25f, Height / 2f - 7f, 14f, 14f),
-            Enabled ? Color.FromArgb(220, 208, 178, 112) : Theme.TextMuted, 1.8f);
+        Theme.DrawIcon(g, IconType.ChevronDown, new RectangleF(Width - 26f, Height / 2f - 7f, 14f, 14f),
+            Enabled ? Theme.TextDim : Theme.TextMuted, 1.8f);
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -215,7 +215,7 @@ public sealed class ThemedComboBox : Control
         var menu = new ContextMenuStrip
         {
             Renderer = new ToolStripProfessionalRenderer(new DarkColorTable()) { RoundedEdges = false },
-            BackColor = Color.FromArgb(16, 22, 36),
+            BackColor = Theme.Surface,
             ForeColor = Theme.TextMain,
             ShowImageMargin = false,
             Padding = new Padding(4),
@@ -232,7 +232,7 @@ public sealed class ThemedComboBox : Control
                 Height = 30,
                 Width = Math.Max(Width - 10, 150),
                 ForeColor = Theme.TextMain,
-                BackColor = i == _selectedIndex ? Color.FromArgb(60, 245, 196, 92) : Color.Transparent,
+                BackColor = i == _selectedIndex ? Color.FromArgb(46, Theme.Gold) : Color.Transparent,
                 Font = i == _selectedIndex ? Theme.MakeSemibold(Math.Max(9f, Font.SizeInPoints)) : Theme.MakeText(Math.Max(9f, Font.SizeInPoints)),
                 Padding = new Padding(6, 0, 6, 0)
             };

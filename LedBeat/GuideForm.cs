@@ -18,7 +18,7 @@ public sealed class GuideForm : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
-        BackColor = Color.FromArgb(8, 12, 22);
+        BackColor = Theme.Charcoal;
         ForeColor = Theme.TextMain;
         Font = Theme.MakeText(9.5f);
         DoubleBuffered = true;
@@ -31,7 +31,7 @@ public sealed class GuideForm : Form
         {
             Location = new Point(20, 86),
             Size = new Size(680, 664),
-            BackColor = Color.FromArgb(9, 13, 24),
+            BackColor = Color.FromArgb(11, 12, 14),
             AutoScroll = true,
             BorderStyle = BorderStyle.None
         };
@@ -59,25 +59,25 @@ public sealed class GuideForm : Form
 
         Add("3", IconType.Gear, "Pilih mode",
             "Klik kotak Mode, lalu pilih salah satu:",
-            "Kedip saat Beat — lampu nyala terang pas ada beat, lalu meredup pelan-pelan.",
-            "Pulsa Bass — lampu terang-redup halus mengikuti kuatnya bass.",
-            "Manual (Slider) — atur sendiri terang lampu lewat slider di kartu 4.");
+            "Blink — lampu nyala terang pas ada beat, lalu meredup pelan-pelan.",
+            "Pulse — lampu terang-redup halus mengikuti kuatnya bass.",
+            "Manual — atur sendiri terang lampu lewat bagian Kontrol manual.");
 
         Add("4", IconType.Play, "Tekan Mulai",
-            "Putar lagu dari aplikasi apa pun, lalu klik tombol emas ▶ Mulai. Lihat kotak LEVEL BASS bergerak dan tulisan BEAT! menyala saat beat terdeteksi. Untuk berhenti, klik ■ Berhenti — lampu kembali seperti semula.");
+            "Putar lagu dari aplikasi apa pun, lalu klik tombol amber ▶ Mulai. Lihat visualizer spektrum bergerak di bagian bawah — makin kencang bass, makin tinggi bar-nya. Untuk berhenti, klik ■ Berhenti; lampu kembali seperti semula.");
 
         Add("5", IconType.Sliders, "Atur biar pas di telinga",
-            "Geser slider di kartu 3 kapan saja, bahkan saat lagu sedang berjalan:",
-            "Sensitivitas — kecilkan kalau lampu kedip kecepetan, besarkan kalau kurang peka.",
+            "Geser slider Sensitivitas dan Kecerahan kapan saja, bahkan saat lagu sedang berjalan. Klik › Pengaturan lanjutan untuk opsi lainnya:",
             "Fade out — kecil = kedip tegas, besar = meredup lembut.",
             "Jarak min. kedip — besarkan kalau kedip terasa dobel.",
-            "Kecerahan maks — atur seberapa terang lampu saat menyala.");
+            "Saat diam — pilih lampu mati atau redup saat tidak ada beat.",
+            "Autostart — buka LED Beat otomatis saat Windows menyala.");
 
         Add("6", IconType.Save, "Simpan preset favorit",
-            "Sudah ketemu setelan yang paling pas? Klik Simpan di samping tulisan Preset, kasih nama (misalnya “Lagu Santai”), lalu klik Simpan. Besok tinggal pilih preset itu dan tekan Mulai. LED Beat juga otomatis mengingat pengaturan terakhir.");
+            "Sudah ketemu setelan yang paling pas? Klik ikon simpan (disket) di samping kotak Preset, kasih nama (misalnya “Lagu Santai”), lalu klik Simpan. Besok tinggal pilih preset itu dan tekan Mulai. Ikon tempat sampah menghapus preset. LED Beat juga otomatis mengingat pengaturan terakhir.");
 
         Add("7", IconType.Touch, "Kontrol manual tanpa lagu",
-            "Geser slider Terang manual (0–100%) atau klik tombol Mati / Redup / Terang di kartu 4. Lampu langsung berubah, nggak perlu klik Mulai.");
+            "Buka › Kontrol manual, lalu geser slider (0–100%) atau klik tombol Mati / Redup / Terang. Lampu langsung berubah, nggak perlu klik Mulai.");
 
         Add("8", IconType.Info, "Kalau lampu nggak nyala",
             "Coba cek satu per satu:",
@@ -91,7 +91,7 @@ public sealed class GuideForm : Form
             "Saat kamu klik Berhenti atau menutup aplikasi, lampu keyboard otomatis dikembalikan ke keadaan semula. Tombol Fn+F9 bawaan laptop juga tetap bisa dipakai kapan saja.");
 
         Add("10", IconType.Sliders, "Opsi, hotkey & menu tray",
-            "Klik tombol ⚙ di kanan atas untuk membuka Opsi LED Beat:",
+            "Klik ikon ⚙ di kanan atas untuk membuka Opsi LED Beat. Ikon ⋯ berisi Cek update, Panduan, dan Info EC:",
             "Mulai diminimalkan ke tray — jendela tidak muncul saat dibuka, aplikasi langsung jalan di tray.",
             "Mulai otomatis saat LED Beat dibuka — mode Kedip/Pulsa langsung mendengarkan audio.",
             "Jeda saat layar terkunci / mati / sleep — lampu dipulihkan, lalu lanjut sendiri saat aktif lagi.",
@@ -103,7 +103,7 @@ public sealed class GuideForm : Form
 
         var lblTip = new Label
         {
-            Text = "Tips: buka panduan ini kapan saja lewat tombol Panduan di jendela utama.",
+            Text = "Tips: buka panduan ini kapan saja lewat ikon ⋯ di kanan atas jendela utama.",
             Font = Theme.MakeText(8.5f),
             ForeColor = Theme.TextDim,
             BackColor = Color.Transparent,
@@ -133,19 +133,10 @@ public sealed class GuideForm : Form
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         using var brush = new LinearGradientBrush(ClientRectangle,
-            Color.FromArgb(14, 22, 40), Color.FromArgb(4, 6, 12), 65f);
+            Color.FromArgb(15, 16, 19), Color.FromArgb(8, 9, 11), 90f);
         e.Graphics.FillRectangle(brush, ClientRectangle);
 
-        using var glow = new GraphicsPath();
-        glow.AddEllipse(ClientSize.Width * 0.45f, -ClientSize.Height * 0.30f,
-            ClientSize.Width * 0.85f, ClientSize.Height * 0.65f);
-        using var pgb = new PathGradientBrush(glow)
-        {
-            CenterColor = Color.FromArgb(90, 246, 178, 74),
-            SurroundColors = new[] { Color.FromArgb(0, 246, 178, 74) },
-            CenterPoint = new PointF(ClientSize.Width * 0.92f, 10f)
-        };
-        e.Graphics.FillPath(pgb, glow);
+
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -155,9 +146,9 @@ public sealed class GuideForm : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-        using var titleFont = new Font(Theme.FontDisplay, 23f, FontStyle.Italic);
+        using var titleFont = new Font(Theme.FontDisplay, 23f, FontStyle.Regular);
         using var titleBrush = new LinearGradientBrush(new RectangleF(22, 14, 360, 40),
-            Color.FromArgb(255, 255, 255), Color.FromArgb(245, 200, 105), 0f);
+            Theme.TextMain, Theme.GoldLight, 0f);
         g.DrawString("Panduan LED Beat", titleFont, titleBrush, 22f, 14f);
 
         using var subFont = Theme.MakeText(9.5f);
@@ -191,7 +182,7 @@ public sealed class GuideCard : Control
                  ControlStyles.AllPaintingInWmPaint |
                  ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.ResizeRedraw, true);
-        BackColor = Color.FromArgb(9, 13, 24);
+        BackColor = Color.FromArgb(11, 12, 14);
     }
 
     public void AutoSizeHeight()
@@ -228,17 +219,17 @@ public sealed class GuideCard : Control
 
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         using (var fill = new LinearGradientBrush(rect,
-                   Color.FromArgb(235, 22, 30, 48),
-                   Color.FromArgb(235, 10, 14, 26),
+                   Color.FromArgb(245, 26, 27, 31),
+                   Color.FromArgb(245, 16, 17, 20),
                    90f))
         {
             Theme.FillRound(g, rect, 14f, fill);
         }
-        Theme.DrawRound(g, rect, 14f, Color.FromArgb(90, 246, 198, 96), 1.1f);
+        Theme.DrawRound(g, rect, 14f, Color.FromArgb(130, Theme.FieldBorder), 1.1f);
 
         var circle = new RectangleF(PadX, 14f, 26f, 26f);
         using (var gold = new LinearGradientBrush(circle,
-                   Color.FromArgb(255, 226, 150), Color.FromArgb(228, 170, 58), 90f))
+                   Theme.GoldLight, Theme.Gold, 90f))
         {
             g.FillEllipse(gold, circle);
         }
@@ -266,7 +257,7 @@ public sealed class GuideCard : Control
         if (!string.IsNullOrEmpty(Body))
         {
             var bodyRect = new Rectangle(PadX, y, textWidth, _bodyH + 2);
-            TextRenderer.DrawText(g, Body, bodyFont, bodyRect, Color.FromArgb(206, 216, 230), flags);
+            TextRenderer.DrawText(g, Body, bodyFont, bodyRect, Color.FromArgb(212, 214, 220), flags);
             y += _bodyH + BodyGap;
         }
 
@@ -279,7 +270,7 @@ public sealed class GuideCard : Control
                 var size = TextRenderer.MeasureText(bullet ?? "", bodyFont,
                     new Size(Math.Max(80, textWidth - 22), 0), flags);
                 var bulletRect = new Rectangle(PadX + 18, y, Math.Max(80, textWidth - 22), size.Height + 2);
-                TextRenderer.DrawText(g, bullet ?? "", bodyFont, bulletRect, Color.FromArgb(206, 216, 230), flags);
+                TextRenderer.DrawText(g, bullet ?? "", bodyFont, bulletRect, Color.FromArgb(212, 214, 220), flags);
                 y += size.Height + 5;
             }
         }

@@ -31,11 +31,11 @@ public static class WindowChrome
             int dark = 1;
             DwmSetWindowAttribute(form.Handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
             DwmSetWindowAttribute(form.Handle, DwmwaUseImmersiveDarkModeLegacy, ref dark, sizeof(int));
-            int caption = ColorRef(Color.FromArgb(9, 13, 24));
+            int caption = ColorRef(Color.FromArgb(12, 13, 16));
             DwmSetWindowAttribute(form.Handle, DwmwaCaptionColor, ref caption, sizeof(int));
-            int text = ColorRef(Color.FromArgb(240, 243, 248));
+            int text = ColorRef(Theme.TextMain);
             DwmSetWindowAttribute(form.Handle, DwmwaTextColor, ref text, sizeof(int));
-            int border = ColorRef(Color.FromArgb(64, 52, 30));
+            int border = ColorRef(Theme.FieldBorder);
             DwmSetWindowAttribute(form.Handle, DwmwaBorderColor, ref border, sizeof(int));
             int round = 2;
             DwmSetWindowAttribute(form.Handle, DwmwaWindowCornerPreference, ref round, sizeof(int));

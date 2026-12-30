@@ -11,10 +11,10 @@
     <AssemblyName>LedBeat</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-    <Version>1.3.0</Version>
-    <FileVersion>1.3.0.0</FileVersion>
-    <AssemblyVersion>1.3.0.0</AssemblyVersion>
-    <InformationalVersion>1.3.0</InformationalVersion>
+    <Version>1.4.0</Version>
+    <FileVersion>1.4.0.0</FileVersion>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <InformationalVersion>1.4.0</InformationalVersion>
     <AssemblyTitle>LED Beat</AssemblyTitle>
     <Product>LED Beat</Product>
     <Company>Joel Hukubun</Company>

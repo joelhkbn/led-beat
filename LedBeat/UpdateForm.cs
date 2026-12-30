@@ -20,7 +20,7 @@ public sealed class UpdateForm : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
-        BackColor = Color.FromArgb(8, 12, 22);
+        BackColor = Theme.Charcoal;
         ForeColor = Theme.TextMain;
         Font = Theme.MakeText(9.5f);
         DoubleBuffered = true;
@@ -32,8 +32,8 @@ public sealed class UpdateForm : Form
         Controls.Add(new Label
         {
             Text = "Update Tersedia",
-            Font = new Font(Theme.FontDisplay, 21f, FontStyle.Italic),
-            ForeColor = Theme.GoldLight,
+            Font = new Font(Theme.FontDisplay, 21f, FontStyle.Regular),
+            ForeColor = Theme.TextMain,
             BackColor = Color.Transparent,
             Location = new Point(22, 16),
             Size = new Size(510, 38)
@@ -73,7 +73,7 @@ public sealed class UpdateForm : Form
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
             BorderStyle = BorderStyle.FixedSingle,
-            BackColor = Color.FromArgb(12, 17, 30),
+            BackColor = Theme.Surface,
             ForeColor = Theme.TextDim,
             Font = Theme.MakeText(8.8f),
             Location = new Point(24, 116),
@@ -126,19 +126,8 @@ public sealed class UpdateForm : Form
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         using var brush = new LinearGradientBrush(ClientRectangle,
-            Color.FromArgb(14, 22, 40), Color.FromArgb(4, 6, 12), 65f);
+            Color.FromArgb(15, 16, 19), Color.FromArgb(8, 9, 11), 90f);
         e.Graphics.FillRectangle(brush, ClientRectangle);
-
-        using var glow = new GraphicsPath();
-        glow.AddEllipse(ClientSize.Width * 0.45f, -ClientSize.Height * 0.30f,
-            ClientSize.Width * 0.85f, ClientSize.Height * 0.65f);
-        using var pgb = new PathGradientBrush(glow)
-        {
-            CenterColor = Color.FromArgb(90, 246, 178, 74),
-            SurroundColors = new[] { Color.FromArgb(0, 246, 178, 74) },
-            CenterPoint = new PointF(ClientSize.Width * 0.92f, 10f)
-        };
-        e.Graphics.FillPath(pgb, glow);
     }
 
     public static bool Show(IWin32Window owner, UpdateInfo info, string currentVersion)

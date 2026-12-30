@@ -4,10 +4,6 @@ namespace LedBeat;
 
 public sealed class PromptForm : Form
 {
-    private static readonly Color BgDark = Color.FromArgb(18, 20, 24);
-    private static readonly Color PanelDark = Color.FromArgb(26, 30, 38);
-    private static readonly Color TextMain = Color.FromArgb(236, 239, 244);
-
     private readonly TextBox _txt;
     public string Value => _txt.Text.Trim();
 
@@ -20,8 +16,8 @@ public sealed class PromptForm : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         ClientSize = new Size(340, 118);
-        BackColor = BgDark;
-        ForeColor = TextMain;
+        BackColor = Theme.Charcoal;
+        ForeColor = Theme.TextMain;
         Font = Theme.MakeText(9.5f);
 
         var lbl = new Label
@@ -29,7 +25,8 @@ public sealed class PromptForm : Form
             Text = prompt,
             Location = new Point(16, 14),
             Size = new Size(308, 20),
-            ForeColor = TextMain
+            ForeColor = Theme.TextMain,
+            BackColor = Color.Transparent
         };
         Controls.Add(lbl);
 
@@ -38,43 +35,52 @@ public sealed class PromptForm : Form
             Text = initial ?? "",
             Location = new Point(16, 40),
             Size = new Size(308, 26),
-            BackColor = PanelDark,
-            ForeColor = TextMain,
+            BackColor = Theme.Surface,
+            ForeColor = Theme.TextMain,
             BorderStyle = BorderStyle.FixedSingle,
             Font = Theme.MakeText(9.5f)
         };
         Controls.Add(_txt);
 
-        var ok = new Button
+        var ok = new ThemedButton
         {
             Text = "Simpan",
-            DialogResult = DialogResult.OK,
-            Location = new Point(164, 78),
-            Size = new Size(76, 28),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = PanelDark,
-            ForeColor = TextMain,
-            Font = Theme.MakeSemibold(9f),
-            UseVisualStyleBackColor = false
+            Style = ButtonStyle.Primary,
+            Radius = 8f,
+            Location = new Point(160, 78),
+            Size = new Size(80, 28),
+            Font = Theme.MakeSemibold(9f)
         };
+        ok.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
         Controls.Add(ok);
 
-        var cancel = new Button
+        var cancel = new ThemedButton
         {
             Text = "Batal",
-            DialogResult = DialogResult.Cancel,
+            Radius = 8f,
             Location = new Point(248, 78),
             Size = new Size(76, 28),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = PanelDark,
-            ForeColor = TextMain,
-            Font = Theme.MakeSemibold(9f),
-            UseVisualStyleBackColor = false
+            Font = Theme.MakeSemibold(9f)
         };
+        cancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         Controls.Add(cancel);
 
-        AcceptButton = ok;
-        CancelButton = cancel;
+        KeyPreview = true;
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                DialogResult = DialogResult.OK;
+                Close();
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Escape)
+            {
+                DialogResult = DialogResult.Cancel;
+                Close();
+                e.Handled = true;
+            }
+        };
         _txt.SelectAll();
         WindowChrome.ApplyDarkTitleBar(this);
     }

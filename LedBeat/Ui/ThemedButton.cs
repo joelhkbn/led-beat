@@ -6,7 +6,8 @@ namespace LedBeat.Ui;
 public enum ButtonStyle
 {
     Glass,
-    Primary
+    Primary,
+    Ghost
 }
 
 public sealed class ThemedButton : Control
@@ -17,7 +18,9 @@ public sealed class ThemedButton : Control
     public ButtonStyle Style { get; set; } = ButtonStyle.Glass;
     public IconType Icon { get; set; } = IconType.None;
     public bool Active { get; set; }
-    public float Radius { get; set; } = 9f;
+    public float Radius { get; set; } = 10f;
+    public float IconSize { get; set; } = 17f;
+    public float IconGap { get; set; } = 7f;
 
     public ThemedButton()
     {
@@ -39,42 +42,52 @@ public sealed class ThemedButton : Control
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         bool primary = Style == ButtonStyle.Primary || Active;
 
+        if (Style == ButtonStyle.Ghost && !Active)
+        {
+            if (!Enabled)
+            {
+                DrawContent(g, Color.FromArgb(110, Theme.TextMuted));
+                return;
+            }
+            if (_pressed || _hover)
+            {
+                using var b = new SolidBrush(_pressed ? Color.FromArgb(230, Theme.SurfaceHover) : Color.FromArgb(150, Theme.SurfaceHover));
+                Theme.FillRound(g, rect, Radius, b);
+            }
+            DrawContent(g, _hover || _pressed ? Theme.TextMain : Theme.TextDim);
+            return;
+        }
+
         if (!Enabled)
         {
-            Theme.FillRound(g, rect, Radius, Color.FromArgb(160, 22, 27, 40));
-            Theme.DrawRound(g, rect, Radius, Color.FromArgb(70, 80, 90, 110), 1.1f);
-            DrawContent(g, Color.FromArgb(110, 122, 142));
+            Theme.FillRound(g, rect, Radius, Color.FromArgb(150, Theme.Surface));
+            Theme.DrawRound(g, rect, Radius, Color.FromArgb(110, Theme.FieldBorder), 1.1f);
+            DrawContent(g, Color.FromArgb(110, Theme.TextMuted));
             return;
         }
 
         if (primary)
         {
-            Color top = _pressed ? Color.FromArgb(228, 172, 68) : _hover ? Color.FromArgb(255, 218, 138) : Color.FromArgb(250, 205, 110);
-            Color bottom = _pressed ? Color.FromArgb(196, 140, 44) : _hover ? Color.FromArgb(244, 186, 72) : Color.FromArgb(228, 170, 58);
+            Color top = _pressed ? Color.FromArgb(224, 148, 30) : _hover ? Color.FromArgb(255, 196, 78) : Color.FromArgb(250, 178, 48);
+            Color bottom = _pressed ? Color.FromArgb(198, 124, 18) : _hover ? Color.FromArgb(240, 162, 36) : Color.FromArgb(232, 152, 24);
             using (var fill = new LinearGradientBrush(rect, top, bottom, 90f))
                 Theme.FillRound(g, rect, Radius, fill);
-            using (var border = new Pen(Color.FromArgb(210, 255, 236, 190), 1.1f))
+            using (var border = new Pen(Color.FromArgb(110, 255, 226, 166), 1f))
             using (var path = Theme.RoundRect(rect, Radius))
                 g.DrawPath(border, path);
-            if (_hover && !_pressed)
-            {
-                using var glow = new Pen(Color.FromArgb(50, 255, 220, 150), 3f);
-                using var path = Theme.RoundRect(new RectangleF(1.5f, 1.5f, Width - 4f, Height - 4f), Radius - 1f);
-                g.DrawPath(glow, path);
-            }
             DrawContent(g, Theme.DarkInk);
         }
         else
         {
-            Color top = _pressed ? Color.FromArgb(230, 10, 15, 26) : _hover ? Color.FromArgb(235, 26, 34, 54) : Color.FromArgb(222, 16, 22, 38);
-            Color bottom = _pressed ? Color.FromArgb(230, 7, 10, 18) : _hover ? Color.FromArgb(235, 18, 24, 40) : Color.FromArgb(222, 9, 13, 24);
+            Color top = _pressed ? Color.FromArgb(240, Theme.Surface) : _hover ? Color.FromArgb(245, Theme.SurfaceHover) : Color.FromArgb(235, 23, 24, 28);
+            Color bottom = _pressed ? Color.FromArgb(240, Theme.Charcoal) : _hover ? Color.FromArgb(245, 22, 23, 27) : Color.FromArgb(235, 16, 17, 20);
             using (var fill = new LinearGradientBrush(rect, top, bottom, 90f))
                 Theme.FillRound(g, rect, Radius, fill);
-            Color borderColor = _hover ? Color.FromArgb(190, 245, 196, 92) : Color.FromArgb(95, 86, 100, 128);
-            using (var border = new Pen(borderColor, _hover ? 1.4f : 1.1f))
+            Color borderColor = _hover ? Color.FromArgb(170, Theme.Gold) : Color.FromArgb(150, Theme.FieldBorder);
+            using (var border = new Pen(borderColor, _hover ? 1.3f : 1.1f))
             using (var path = Theme.RoundRect(rect, Radius))
                 g.DrawPath(border, path);
-            DrawContent(g, Theme.TextMain);
+            DrawContent(g, _hover ? Theme.TextMain : Color.FromArgb(228, 228, 232));
         }
     }
 
@@ -82,22 +95,30 @@ public sealed class ThemedButton : Control
     {
         string text = Text ?? "";
         var font = Font;
-        float iconSize = Icon != IconType.None ? 17f : 0f;
-        float gap = Icon != IconType.None && text.Length > 0 ? 7f : 0f;
-        var textSize = g.MeasureString(text, font);
+        float iconSize = Icon != IconType.None ? IconSize : 0f;
+        float gap = Icon != IconType.None && text.Length > 0 ? IconGap : 0f;
+        SizeF textSize = text.Length > 0 ? g.MeasureString(text, font, 1000, StringFormat.GenericTypographic) : SizeF.Empty;
         float total = iconSize + gap + textSize.Width;
         float x = (Width - total) / 2f;
         float cy = Height / 2f;
 
         if (Icon != IconType.None)
         {
-            Theme.DrawIcon(g, Icon, new RectangleF(x, cy - iconSize / 2f, iconSize, iconSize), color, 1.8f);
+            Theme.DrawIcon(g, Icon, new RectangleF(x, cy - iconSize / 2f, iconSize, iconSize), color, 1.9f);
             x += iconSize + gap;
         }
 
-        using var brush = new SolidBrush(color);
-        var sf = new StringFormat { LineAlignment = StringAlignment.Center };
-        g.DrawString(text, font, brush, new RectangleF(x, 0, Width - x, Height), sf);
+        if (text.Length > 0)
+        {
+            using var brush = new SolidBrush(color);
+            var sf = new StringFormat
+            {
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip,
+                Trimming = StringTrimming.EllipsisCharacter
+            };
+            g.DrawString(text, font, brush, new RectangleF(x, 0, Width - x + 1f, Height), sf);
+        }
     }
 
     protected override void OnMouseEnter(EventArgs e)

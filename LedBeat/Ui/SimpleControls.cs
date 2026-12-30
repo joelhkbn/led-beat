@@ -13,7 +13,7 @@ public sealed class ValueBadge : Control
                  ControlStyles.SupportsTransparentBackColor |
                  ControlStyles.ResizeRedraw, true);
         BackColor = Color.Transparent;
-        Font = Theme.MakeSemibold(9f);
+        Font = Theme.MakeSemibold(10.2f);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -21,19 +21,15 @@ public sealed class ValueBadge : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (var fill = new LinearGradientBrush(rect,
-                   Color.FromArgb(235, 16, 22, 36),
-                   Color.FromArgb(235, 9, 13, 24),
-                   90f))
+        using var brush = new SolidBrush(Enabled ? Theme.GoldLight : Theme.TextMuted);
+        using var sf = new StringFormat
         {
-            Theme.FillRound(g, rect, 7f, fill);
-        }
-        Theme.DrawRound(g, rect, 7f, Color.FromArgb(90, 80, 94, 122), 1.1f);
-
-        using var brush = new SolidBrush(Theme.TextMain);
-        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(Text, Font, brush, rect, sf);
+            Alignment = StringAlignment.Far,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap,
+            Trimming = StringTrimming.EllipsisCharacter
+        };
+        g.DrawString(Text ?? "", Font, brush, new RectangleF(0, 0, Width - 1f, Height), sf);
     }
 
     public override string Text
@@ -63,7 +59,7 @@ public sealed class StatusLine : Control
                  ControlStyles.SupportsTransparentBackColor |
                  ControlStyles.ResizeRedraw, true);
         BackColor = Color.Transparent;
-        Font = Theme.MakeText(8.5f);
+        Font = Theme.MakeText(9f);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -74,20 +70,116 @@ public sealed class StatusLine : Control
 
         if (string.IsNullOrEmpty(Text)) return;
 
-        var iconColor = _isError ? Theme.Bad : Theme.Good;
-        Theme.DrawIcon(g, _isError ? IconType.Info : IconType.Check,
-            new RectangleF(1f, Height / 2f - 7f, 14f, 14f), iconColor, 1.6f);
+        var dotColor = _isError ? Theme.Bad : Theme.Good;
+        float cy = Height / 2f;
+        using (var glow = new SolidBrush(Color.FromArgb(55, dotColor)))
+            g.FillEllipse(glow, 1f, cy - 5.5f, 11f, 11f);
+        using (var dot = new SolidBrush(dotColor))
+            g.FillEllipse(dot, 3.5f, cy - 3.5f, 7f, 7f);
 
-        var textColor = _isError ? Theme.Bad : (GreenText ? Theme.Good : Theme.TextMain);
+        var textColor = _isError ? Theme.Bad : (GreenText ? Color.FromArgb(226, Theme.Good) : Theme.TextDim);
         using var brush = new SolidBrush(textColor);
-        var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-        g.DrawString(Text, Font, brush, new RectangleF(22f, 0, Width - 24f, Height), sf);
+        var sf = new StringFormat
+        {
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+        g.DrawString(Text, Font, brush, new RectangleF(17f, 0, Width - 18f, Height), sf);
     }
 
     public override string Text
     {
         get => base.Text;
         set { base.Text = value; Invalidate(); }
+    }
+}
+
+public sealed class SectionToggle : Control
+{
+    private bool _hover;
+    private bool _expanded;
+
+    public event EventHandler Toggled;
+
+    public SectionToggle()
+    {
+        SetStyle(ControlStyles.UserPaint |
+                 ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.SupportsTransparentBackColor |
+                 ControlStyles.ResizeRedraw |
+                 ControlStyles.Selectable, true);
+        BackColor = Color.Transparent;
+        Cursor = Cursors.Hand;
+        TabStop = true;
+        Font = Theme.MakeSemibold(9.8f);
+        Size = new Size(300, 32);
+    }
+
+    public bool Expanded
+    {
+        get => _expanded;
+        set { _expanded = value; Invalidate(); }
+    }
+
+    public void Toggle()
+    {
+        _expanded = !_expanded;
+        Invalidate();
+        Toggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+        float cy = Height / 2f;
+        Theme.DrawIcon(g, _expanded ? IconType.ChevronDown : IconType.ChevronRight,
+            new RectangleF(1f, cy - 7f, 14f, 14f), _hover ? Theme.Gold : Theme.TextDim, 1.8f);
+
+        using var brush = new SolidBrush(_hover ? Theme.GoldLight : Theme.TextMain);
+        using var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+        g.DrawString(Text ?? "", Font, brush, new RectangleF(22f, 0, Width - 24f, Height), sf);
+
+        using var line = new Pen(_hover ? Color.FromArgb(110, Theme.Gold) : Theme.Line, 1f);
+        g.DrawLine(line, 0f, Height - 0.5f, Width, Height - 0.5f);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _hover = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hover = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left)
+        {
+            Focus();
+            Toggle();
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode is Keys.Enter or Keys.Space)
+        {
+            Toggle();
+            e.Handled = true;
+        }
     }
 }
 
@@ -133,7 +225,6 @@ public sealed class HintLabel : Control
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         Theme.DrawIcon(g, IconType.Info, new RectangleF(1f, 2f, 15f, 15f), Theme.TextDim, 1.5f);
 
-        using var brush = new SolidBrush(Theme.TextDim);
         var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
         var rect = new Rectangle(22, 0, Math.Max(10, Width - 22), Height);
         TextRenderer.DrawText(g, Text ?? "", Font, rect, Theme.TextDim, flags);
@@ -165,7 +256,7 @@ public sealed class MiniEq : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var brush = new SolidBrush(Color.FromArgb(210, 245, 196, 92));
+        using var brush = new SolidBrush(Color.FromArgb(210, Theme.Gold));
         float gap = 2f;
         float barW = (Width - gap * (Heights.Length - 1)) / Heights.Length;
         for (int i = 0; i < Heights.Length; i++)
