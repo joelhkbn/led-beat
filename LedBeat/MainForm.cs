@@ -1903,8 +1903,9 @@ public sealed class MainForm : Form
         {
             if (manual && !IsDisposed)
             {
-                ShowStatus("Gagal memeriksa update.");
-                MessageBox.Show(this, "Tidak bisa memeriksa update:\n\n" + ex.Message,
+                ShowStatus(ex is UpdateRejectedException ? "Update ditolak." : "Gagal memeriksa update.");
+                string prefix = ex is UpdateRejectedException ? "Update ditolak:\n\n" : "Tidak bisa memeriksa update:\n\n";
+                MessageBox.Show(this, prefix + ex.Message,
                     "Cek Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -1953,20 +1954,21 @@ public sealed class MainForm : Form
         string newFile = Path.Combine(dir, "LedBeat.new.exe");
         try
         {
-            Directory.CreateDirectory(dir);
             var progress = new Progress<double>(p =>
             {
                 if (!IsDisposed) ShowStatus($"Mengunduh update v{info.VersionText}… {(int)Math.Round(p * 100)}%");
             });
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_updateCts?.Token ?? CancellationToken.None);
             await UpdateChecker.DownloadAssetAsync(info, newFile, progress, cts.Token);
+            if (!UpdateChecker.VerifyDownloadedHash(newFile, info.Sha256, info.DownloadSize))
+                throw new UpdateRejectedException("hash-mismatch", "Hash file update tidak cocok setelah diunduh.");
             if (!UpdateChecker.VerifyDownloadedVersion(newFile, info.Version))
                 throw new InvalidDataException("File update tidak valid atau versinya tidak cocok.");
             string target = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
                 throw new InvalidOperationException("Lokasi aplikasi tidak ditemukan.");
-            if (!UpdateChecker.LaunchSelfUpdate(newFile, target, out string err))
-                throw new Exception(err);
+            if (!UpdateChecker.LaunchSelfUpdate(newFile, target, info.Sha256, out string err))
+                throw new UpdateRejectedException("launch-failed", err);
             ShowStatus("Update siap — LED Beat akan terbuka lagi sebentar…");
             Close();
         }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
 using Microsoft.Win32;
@@ -60,38 +61,129 @@ public static class ServiceInstaller
         }
     }
 
+    public static DirectorySecurity BuildSecureDataDirectorySecurity()
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        return security;
+    }
+
+    public static void EnsureSecureDataDirectory(string dataDir)
+    {
+        if (string.IsNullOrWhiteSpace(dataDir)) throw new EcException("Direktori data layanan tidak valid.");
+        string full = Path.GetFullPath(dataDir);
+        if (Directory.Exists(full))
+        {
+            var info = new DirectoryInfo(full);
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new EcException("Direktori data layanan tidak boleh berupa reparse point.");
+        }
+        else
+        {
+            Directory.CreateDirectory(full);
+        }
+        var dir = new DirectoryInfo(full);
+        dir.SetAccessControl(BuildSecureDataDirectorySecurity());
+    }
+
+    public static string ValidateServiceTargetPath(string target, string dataDir)
+    {
+        if (string.IsNullOrWhiteSpace(target)) throw new EcException("Path executable layanan tidak valid.");
+        if (string.IsNullOrWhiteSpace(dataDir)) throw new EcException("Direktori data layanan tidak valid.");
+        string fullDir = Path.GetFullPath(dataDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string fullTarget = Path.GetFullPath(target);
+        string prefix = fullDir + Path.DirectorySeparatorChar;
+        if (!fullTarget.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw new EcException("Target layanan harus berada di dalam direktori data layanan.");
+        if (string.Equals(Path.GetFileName(fullTarget), "LedBeatService.exe", StringComparison.OrdinalIgnoreCase) == false)
+            throw new EcException("Nama executable layanan tidak valid.");
+        return fullTarget;
+    }
+
+    public static string BuildServiceBinPath(string target)
+    {
+        if (string.IsNullOrWhiteSpace(target)) throw new EcException("Path executable layanan tidak valid.");
+        if (target.IndexOf('"') >= 0 || target.IndexOf('\r') >= 0 || target.IndexOf('\n') >= 0)
+            throw new EcException("Path executable layanan mengandung karakter tidak aman.");
+        return $"\"{Path.GetFullPath(target)}\" --service";
+    }
+
+    public static void CopyFileAtomic(string source, string target)
+    {
+        if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
+            throw new EcException("Sumber executable layanan tidak ditemukan.");
+        if (string.IsNullOrWhiteSpace(target)) throw new EcException("Target executable layanan tidak valid.");
+        string fullTarget = Path.GetFullPath(target);
+        string dir = Path.GetDirectoryName(fullTarget);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        string temp = fullTarget + ".tmp." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.Copy(source, temp, false);
+            if (File.Exists(fullTarget))
+            {
+                string backup = fullTarget + ".bak";
+                try { if (File.Exists(backup)) File.Delete(backup); } catch { }
+                File.Replace(temp, fullTarget, backup, true);
+                try { if (File.Exists(backup)) File.Delete(backup); } catch { }
+            }
+            else
+            {
+                File.Move(temp, fullTarget);
+            }
+        }
+        finally
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+        }
+    }
+
     /// <summary>Install (or update) the EC service from the currently running executable. Requires admin.</summary>
     public static void Install()
     {
         if (!IsAdmin())
             throw new EcException("Pemasangan layanan membutuhkan hak Administrator.");
 
-        Directory.CreateDirectory(EcProtocol.DataDir);
         string source = Environment.ProcessPath;
         if (string.IsNullOrEmpty(source) || !File.Exists(source))
             throw new EcException("Lokasi LedBeat.exe tidak ditemukan.");
 
+        EnsureSecureDataDirectory(EcProtocol.DataDir);
+        OperatorIdentityStore.Save(EcProtocol.DataDir, OperatorIdentityStore.GetCurrentUserSid());
+
         RunSc("stop", EcProtocol.ServiceName);
         WaitForStopped(5000);
 
-        string target = EcProtocol.ServiceExePath;
-        if (!string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+        string target = ValidateServiceTargetPath(EcProtocol.ServiceExePath, EcProtocol.DataDir);
+        if (!string.Equals(Path.GetFullPath(source), target, StringComparison.OrdinalIgnoreCase))
         {
             for (int attempt = 0; attempt < 10; attempt++)
             {
                 try
                 {
-                    File.Copy(source, target, true);
+                    CopyFileAtomic(source, target);
                     break;
                 }
                 catch (IOException) when (attempt < 9)
                 {
                     Thread.Sleep(400);
                 }
+                catch (UnauthorizedAccessException) when (attempt < 9)
+                {
+                    Thread.Sleep(400);
+                }
             }
         }
 
-        string binPath = $"\"{target}\" --service";
+        string binPath = BuildServiceBinPath(target);
         if (IsServiceInstalled())
         {
             var cfg = RunSc("config", EcProtocol.ServiceName, "binPath=", binPath, "start=", "auto", "DisplayName=", EcProtocol.ServiceDisplayName);

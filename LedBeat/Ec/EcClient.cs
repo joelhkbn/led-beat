@@ -143,6 +143,7 @@ internal sealed class PipeEcClient : IDisposable
     private readonly StreamWriter _writer;
     private readonly object _sync = new();
     private bool _disposed;
+    private bool _controlling;
 
     private PipeEcClient(NamedPipeClientStream pipe)
     {
@@ -152,8 +153,11 @@ internal sealed class PipeEcClient : IDisposable
     }
 
     public static PipeEcClient Connect(int timeoutMs)
+        => ConnectToPipe(EcProtocol.PipeName, timeoutMs);
+
+    internal static PipeEcClient ConnectToPipe(string pipeName, int timeoutMs)
     {
-        var pipe = new NamedPipeClientStream(".", EcProtocol.PipeName, PipeDirection.InOut,
+        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
             PipeOptions.None, TokenImpersonationLevel.Identification);
         try
         {
@@ -210,33 +214,99 @@ internal sealed class PipeEcClient : IDisposable
         };
     }
 
-    public void BeginControl() => ExpectOk(Send("BEGIN"));
-    public void SetDutyPwm(byte duty) => ExpectOk(Send("DUTY|" + duty));
-    public void ForceDuty(byte duty) => ExpectOk(Send("FORCE|" + duty));
-    public void SetOff() => ExpectOk(Send("OFF"));
-    public void EndControl() => ExpectOk(Send("END"));
+    public void BeginControl()
+    {
+        lock (_sync)
+        {
+            ThrowIfDisposed();
+            if (_controlling) return;
+            ExpectOk(Send("BEGIN"));
+            _controlling = true;
+        }
+    }
+
+    public void SetDutyPwm(byte duty)
+    {
+        lock (_sync)
+        {
+            EnsureControl();
+            ExpectOk(Send("DUTY|" + duty));
+        }
+    }
+
+    public void ForceDuty(byte duty)
+    {
+        lock (_sync)
+        {
+            EnsureControl();
+            ExpectOk(Send("FORCE|" + duty));
+        }
+    }
+
+    public void SetOff()
+    {
+        lock (_sync)
+        {
+            EnsureControl();
+            ExpectOk(Send("OFF"));
+        }
+    }
+
+    public void EndControl()
+    {
+        lock (_sync)
+        {
+            ThrowIfDisposed();
+            if (!_controlling) return;
+            try
+            {
+                ExpectOk(Send("END"));
+            }
+            finally
+            {
+                _controlling = false;
+            }
+        }
+    }
+
+    private void EnsureControl()
+    {
+        if (!_controlling) BeginControl();
+    }
 
     public void RunTestPattern(Action<string> log)
     {
         lock (_sync)
         {
             ThrowIfDisposed();
+            bool autoBegan = !_controlling;
+            if (autoBegan) BeginControl();
             try
             {
-                _writer.WriteLine("TEST");
-                _writer.Flush();
-                while (true)
+                try
                 {
-                    string line = _reader.ReadLine();
-                    if (line == null) throw new EcException("Layanan EC terputus saat tes lampu.");
-                    if (line == "DONE") return;
-                    if (line.StartsWith("LOG|")) log?.Invoke(line.Substring(4));
-                    else if (line.StartsWith("ERR|")) throw new EcException(line.Substring(4));
+                    _writer.WriteLine("TEST");
+                    _writer.Flush();
+                    while (true)
+                    {
+                        string line = _reader.ReadLine();
+                        if (line == null) throw new EcException("Layanan EC terputus saat tes lampu.");
+                        if (line == "DONE") return;
+                        if (line.StartsWith("LOG|")) log?.Invoke(line.Substring(4));
+                        else if (line.StartsWith("ERR|")) throw new EcException(line.Substring(4));
+                    }
+                }
+                catch (IOException ex)
+                {
+                    throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
                 }
             }
-            catch (IOException ex)
+            finally
             {
-                throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
+                if (autoBegan && _controlling)
+                {
+                    try { EndControl(); } catch { }
+                }
             }
         }
     }
@@ -275,10 +345,18 @@ internal sealed class PipeEcClient : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        try { _writer.Dispose(); } catch { }
-        try { _reader.Dispose(); } catch { }
-        try { _pipe.Dispose(); } catch { }
+        lock (_sync)
+        {
+            if (_disposed) return;
+            if (_controlling)
+            {
+                try { ExpectOk(Send("END")); } catch { }
+                _controlling = false;
+            }
+            _disposed = true;
+            try { _writer.Dispose(); } catch { }
+            try { _reader.Dispose(); } catch { }
+            try { _pipe.Dispose(); } catch { }
+        }
     }
 }
