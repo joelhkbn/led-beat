@@ -49,15 +49,30 @@ public static class ServiceInstaller
 
     public static bool IsServiceAvailable(int timeoutMs = 500)
     {
-        if (!IsServiceInstalled()) return false;
+        var presence = WindowsServiceControl.QueryServicePresence(EcProtocol.ServiceName, out _);
+        if (presence == ServicePresence.NotInstalled) return false;
+        if (presence == ServicePresence.Unavailable)
+            throw new PipeServerTrustException("scm-unavailable",
+                "Layanan EC tidak dapat diverifikasi karena Service Control Manager tidak tersedia atau akses ditolak.");
         try
         {
             using var pipe = PipeEcClient.Connect(timeoutMs);
-            return pipe != null && pipe.Ping();
+            if (pipe == null)
+                throw new PipeServerTrustException("service-pipe-unavailable",
+                    "Layanan EC terpasang tetapi pipa layanan belum tersedia/tidak dapat diverifikasi.");
+            if (!pipe.Ping())
+                throw new PipeServerTrustException("service-ping-failed",
+                    "Layanan EC terpasang tetapi tidak merespons dengan benar.");
+            return true;
         }
-        catch
+        catch (PipeServerTrustException)
         {
-            return false;
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new PipeServerTrustException("service-unavailable",
+                "Layanan EC terpasang tetapi tidak dapat diverifikasi: " + ex.Message, ex);
         }
     }
 
@@ -200,11 +215,21 @@ public static class ServiceInstaller
         if (start.code != 0 && !IsServiceRunning())
             throw new EcException("sc start gagal: " + start.output.Trim());
 
+        PipeServerTrustException lastTrust = null;
         for (int i = 0; i < 30; i++)
         {
-            if (IsServiceAvailable(300)) return;
+            try
+            {
+                if (IsServiceAvailable(300)) return;
+                lastTrust = null;
+            }
+            catch (PipeServerTrustException ex)
+            {
+                lastTrust = ex;
+            }
             Thread.Sleep(200);
         }
+        if (lastTrust != null) throw lastTrust;
         throw new EcException("Layanan terpasang tetapi belum merespons. Periksa " + EcProtocol.LogPath);
     }
 

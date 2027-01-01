@@ -391,7 +391,7 @@ public static class ServiceTests
         yield return ("pipe client automatically BEGINs before control and ENDs on dispose/test", () =>
         {
             using var fx = new HostFixture();
-            using (var client = PipeEcClient.ConnectToPipe(fx.PipeName, 2500))
+            using (var client = PipeEcClient.ConnectToPipeForTests(fx.PipeName, 2500, new AllowAllTestVerifier()))
             {
                 Check.True(client != null, "connected");
                 Check.True(client.Ping(), "PING");
@@ -405,7 +405,7 @@ public static class ServiceTests
                 Check.Equal(1, fx.Controller.EndCount, "explicit END");
                 Check.Equal("Begin", fx.Controller.Calls.First(c => c == "Begin"), "call sequence begins with Begin");
             }
-            using (var client = PipeEcClient.ConnectToPipe(fx.PipeName, 2500))
+            using (var client = PipeEcClient.ConnectToPipeForTests(fx.PipeName, 2500, new AllowAllTestVerifier()))
             {
                 var logs = new List<string>();
                 client.RunTestPattern(logs.Add);

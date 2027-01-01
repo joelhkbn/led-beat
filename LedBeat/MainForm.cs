@@ -1754,7 +1754,8 @@ public sealed class MainForm : Form
             }
             catch (Exception ex)
             {
-                if (!ServiceInstaller.IsAdmin() && PawnIo.FindLibrary() != null)
+                bool trustFailure = ex is PipeServerTrustException;
+                if (!trustFailure && !ServiceInstaller.IsAdmin() && PawnIo.FindLibrary() != null)
                 {
                     var ans = MessageBox.Show(this,
                         "LED Beat butuh layanan kecil agar bisa mengontrol lampu keyboard tanpa meminta izin Administrator setiap kali dibuka.\n\nPasang layanan sekarang? (butuh izin Administrator sekali saja)",
@@ -1763,35 +1764,43 @@ public sealed class MainForm : Form
                     {
                         ShowStatus("Memasang layanan EC… setujui izin Administrator bila muncul.");
                         bool ok = ServiceInstaller.InstallWithElevation(out int code);
+                        string serviceOpenError = null;
                         if (ok)
                         {
                             for (int i = 0; i < 20 && _led == null; i++)
                             {
-                                if (EcClient.TryOpenService(out var svc))
+                                if (EcClient.TryOpenService(out var svc, out string svcError))
                                 {
                                     _led = svc;
                                     ApplyEcConnected();
                                     break;
                                 }
+                                if (!string.IsNullOrEmpty(svcError)) serviceOpenError = svcError;
                                 Thread.Sleep(200);
                             }
                         }
                         if (_led == null)
                         {
-                            _lblEc.Text = $"EC tidak tersedia: gagal memasang layanan (kode {code}).";
+                            _lblEc.Text = "EC tidak tersedia: " + (serviceOpenError ?? $"gagal memasang layanan (kode {code}).");
                             _lblEc.IsError = true;
-                            ShowStatus("Gagal memasang layanan. Cek C:\\ProgramData\\LedBeat\\install.log atau jalankan sebagai Administrator.");
+                            ShowStatus(serviceOpenError != null
+                                ? "Layanan EC tidak dapat diverifikasi: " + serviceOpenError
+                                : "Gagal memasang layanan. Cek C:\\ProgramData\\LedBeat\\install.log atau jalankan sebagai Administrator.");
                         }
                     }
                 }
                 if (_led == null)
                 {
-                    if (!_lblEc.IsError)
+                    if (trustFailure || !_lblEc.IsError)
                     {
-                        _lblEc.Text = "EC tidak tersedia: " + ex.Message;
+                        _lblEc.Text = trustFailure
+                            ? "Layanan EC ditolak: " + ex.Message
+                            : "EC tidak tersedia: " + ex.Message;
                         _lblEc.IsError = true;
                     }
-                    if (_lblStatus.Text == "Siap." || string.IsNullOrEmpty(_lblStatus.Text))
+                    if (trustFailure)
+                        ShowStatus("Layanan EC tidak tepercaya: " + ex.Message);
+                    else if (_lblStatus.Text == "Siap." || string.IsNullOrEmpty(_lblStatus.Text))
                         ShowStatus("Klik Panduan untuk melihat cara pakai. Pasang layanan EC agar LED Beat bisa dipakai tanpa UAC.");
                 }
             }

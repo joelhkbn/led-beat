@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using LedBeat.Ec;
 using LedBeat.Update;
 
@@ -377,6 +378,188 @@ public sealed class PipeTestClient : IDisposable
         try { _writer.Dispose(); } catch { }
         try { _reader.Dispose(); } catch { }
         try { _pipe.Dispose(); } catch { }
+    }
+}
+
+internal sealed class AllowAllTestVerifier : IPipeServerTrustVerifier
+{
+    private readonly Func<long> _clockMs;
+    public int VerifyCalls;
+    public int RevalidateCalls;
+
+    public AllowAllTestVerifier(Func<long> clockMs = null)
+    {
+        _clockMs = clockMs ?? (() => Environment.TickCount64);
+    }
+
+    public TrustedPipeServer VerifyConnected(SafePipeHandle pipeHandle)
+    {
+        VerifyCalls++;
+        return NewTrust();
+    }
+
+    public TrustedPipeServer Revalidate(SafePipeHandle pipeHandle, TrustedPipeServer previous)
+    {
+        RevalidateCalls++;
+        return NewTrust();
+    }
+
+    private TrustedPipeServer NewTrust()
+    {
+        long now = _clockMs();
+        return new TrustedPipeServer
+        {
+            ProcessId = 4242,
+            ProcessCreationTime = 111,
+            ExecutablePath = TrustTestData.ExpectedExe,
+            VerifiedAtMs = now,
+            LeaseExpiresAtMs = now + 60_000
+        };
+    }
+}
+
+internal sealed class MutableEvidenceSource : IPipeServerEvidenceSource
+{
+    public Func<PipeServerEvidence> Factory { get; set; }
+    public Exception Error { get; set; }
+    public int Captures;
+
+    public PipeServerEvidence Capture(SafePipeHandle pipeHandle, PipeServerTrustPolicy policy)
+    {
+        Captures++;
+        if (Error != null) throw Error;
+        return Factory != null ? Factory() : TrustTestData.ValidEvidence();
+    }
+}
+
+internal static class TrustTestData
+{
+    public const string ExpectedExe = @"C:\ProgramData\LedBeat\LedBeatService.exe";
+    public const string ExpectedServiceName = "LedBeatEcService";
+
+    public static PipeServerTrustPolicy Policy(Func<long> clock = null, TimeSpan? lease = null)
+        => new()
+        {
+            ServiceName = ExpectedServiceName,
+            ExpectedExecutablePath = ExpectedExe,
+            VerificationLease = lease ?? TimeSpan.FromSeconds(5),
+            ClockMs = clock ?? (() => Environment.TickCount64)
+        };
+
+    public static PipeServerEvidence ValidEvidence(int pid = 4242, long creationTime = 111,
+        string startName = "LocalSystem", string imagePath = ExpectedExe,
+        string binaryPath = null, uint state = 0x4, uint type = 0x10, bool alive = true,
+        uint sessionId = 0, bool idMatches = true)
+        => new()
+        {
+            PipePidAvailable = true,
+            PipeServerPid = pid,
+            ServiceState = state,
+            ServiceType = type,
+            ServicePid = pid,
+            ServiceBinaryPath = binaryPath ?? ("\"" + ExpectedExe + "\" --service"),
+            ServiceStartName = startName,
+            ProcessQueryAvailable = true,
+            ProcessIdMatches = idMatches,
+            ProcessAlive = alive,
+            ProcessCreationTime = creationTime,
+            ProcessSessionId = sessionId,
+            ProcessImagePath = imagePath
+        };
+}
+
+public sealed class RawPipeServer : IDisposable
+{
+    private readonly NamedPipeServerStream _server;
+    public string PipeName { get; }
+    public readonly List<string> Lines = new();
+    public int BytesReceived;
+    public Task Completion { get; }
+    public Exception ServerError { get; private set; }
+
+    public RawPipeServer(Func<string, string> responder = null, string banner = null)
+    {
+        PipeName = TestPaths.NewTestPipeName();
+        _server = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        Completion = Task.Run(async () =>
+        {
+            try
+            {
+                await _server.WaitForConnectionAsync().ConfigureAwait(false);
+                if (banner != null)
+                {
+                    byte[] b = Encoding.UTF8.GetBytes(banner);
+                    await _server.WriteAsync(b, 0, b.Length).ConfigureAwait(false);
+                    await _server.FlushAsync().ConfigureAwait(false);
+                }
+                var buffer = new byte[1024];
+                var sb = new StringBuilder();
+                while (true)
+                {
+                    int read;
+                    try { read = await _server.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false); }
+                    catch (IOException) { break; }
+                    catch (ObjectDisposedException) { break; }
+                    if (read == 0) break;
+                    Interlocked.Add(ref BytesReceived, read);
+                    for (int i = 0; i < read; i++)
+                    {
+                        char c = (char)buffer[i];
+                        if (c == '\n')
+                        {
+                            string line = sb.ToString().TrimEnd('\r');
+                            sb.Clear();
+                            lock (Lines) Lines.Add(line);
+                            if (responder != null)
+                            {
+                                string resp = responder(line);
+                                if (resp != null)
+                                {
+                                    byte[] outBytes = Encoding.UTF8.GetBytes(resp + "\n");
+                                    try
+                                    {
+                                        await _server.WriteAsync(outBytes, 0, outBytes.Length).ConfigureAwait(false);
+                                        await _server.FlushAsync().ConfigureAwait(false);
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            sb.Append(c);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ServerError = ex;
+            }
+        });
+    }
+
+    public bool WaitForCompletion(int timeoutMs = 2500)
+    {
+        try { return Completion.Wait(timeoutMs); }
+        catch { return false; }
+    }
+
+    public int LineCount
+    {
+        get { lock (Lines) return Lines.Count; }
+    }
+
+    public string[] SnapshotLines()
+    {
+        lock (Lines) return Lines.ToArray();
+    }
+
+    public void Dispose()
+    {
+        try { _server.Dispose(); } catch { }
+        try { Completion.Wait(1000); } catch { }
     }
 }
 

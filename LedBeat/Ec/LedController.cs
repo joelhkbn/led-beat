@@ -5,6 +5,7 @@ namespace LedBeat.Ec;
 public class EcException : Exception
 {
     public EcException(string message) : base(message) { }
+    public EcException(string message, Exception innerException) : base(message, innerException) { }
 }
 
 public sealed class LedSnapshot

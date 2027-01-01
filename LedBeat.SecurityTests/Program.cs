@@ -3,6 +3,7 @@ using LedBeat.SecurityTests;
 var tests = new List<(string Name, Action Run)>();
 tests.AddRange(HardwareTests.All());
 tests.AddRange(ServiceTests.All());
+tests.AddRange(PipeTrustTests.All());
 tests.AddRange(UpdateTests.All());
 
 int pass = 0, fail = 0;
