@@ -35,6 +35,158 @@ public static class HardwareTests
                 Check.True(HardwareAllowlist.Validate(board, a, b) != null, $"chip 0x{a:X2}/0x{b:X2} harus ditolak");
         });
 
+        yield return ("allowlist accepts Axioo Mybook Hype 5 AMD X6 (2430N) with IT5570", () =>
+        {
+            var board = new BoardIdentity
+            {
+                BoardManufacturer = "Axioo",
+                BoardProduct = "Mybook Hype 5 AMD X6",
+                SystemManufacturer = "Axioo",
+                SystemProduct = "Mybook Hype 5 AMD X6",
+                SystemSku = "2430N"
+            };
+            Check.Equal(null, HardwareAllowlist.Validate(board, 0x55, 0x70), "Axioo board/chip");
+            HardwareAllowlist.EnsureAllowed(board, 0x55, 0x70);
+            Check.True(HardwareAllowlist.IsAxiooBoard(board), "IsAxiooBoard true");
+        });
+
+        yield return ("allowlist rejects Axioo mismatch and other Axioo models", () =>
+        {
+            var x6 = new BoardIdentity
+            {
+                BoardManufacturer = "Axioo",
+                BoardProduct = "Mybook Hype 5 AMD X6",
+                SystemManufacturer = "Axioo",
+                SystemProduct = "Mybook Hype 5 AMD X6",
+                SystemSku = "2430N"
+            };
+            Check.True(HardwareAllowlist.Validate(new BoardIdentity
+            {
+                BoardManufacturer = x6.BoardManufacturer, BoardProduct = x6.BoardProduct,
+                SystemManufacturer = x6.SystemManufacturer, SystemProduct = "Mybook Hype 5 AMD",
+                SystemSku = x6.SystemSku
+            }, 0x55, 0x70) != null, "system product mismatch");
+            Check.True(HardwareAllowlist.Validate(new BoardIdentity
+            {
+                BoardManufacturer = x6.BoardManufacturer, BoardProduct = x6.BoardProduct,
+                SystemManufacturer = x6.SystemManufacturer, SystemProduct = x6.SystemProduct,
+                SystemSku = "9999N"
+            }, 0x55, 0x70) != null, "SKU mismatch");
+            Check.True(HardwareAllowlist.Validate(new BoardIdentity
+            {
+                BoardManufacturer = x6.BoardManufacturer, BoardProduct = x6.BoardProduct,
+                SystemManufacturer = x6.SystemManufacturer, SystemProduct = x6.SystemProduct,
+                SystemSku = ""
+            }, 0x55, 0x70) != null, "empty SKU must fail closed");
+            Check.True(HardwareAllowlist.Validate(new BoardIdentity
+            {
+                BoardManufacturer = x6.BoardManufacturer, BoardProduct = x6.BoardProduct,
+                SystemManufacturer = x6.SystemManufacturer, SystemProduct = x6.SystemProduct,
+                SystemSku = "   "
+            }, 0x55, 0x70) != null, "whitespace SKU must fail closed");
+            Check.True(HardwareAllowlist.Validate(new BoardIdentity
+            {
+                BoardManufacturer = x6.BoardManufacturer, BoardProduct = x6.BoardProduct,
+                SystemManufacturer = x6.SystemManufacturer, SystemProduct = x6.SystemProduct,
+                SystemSku = null
+            }, 0x55, 0x70) != null, "null SKU must fail closed");
+            Check.Equal(null, HardwareAllowlist.Validate(new BoardIdentity
+            {
+                BoardManufacturer = x6.BoardManufacturer, BoardProduct = x6.BoardProduct,
+                SystemManufacturer = x6.SystemManufacturer, SystemProduct = x6.SystemProduct,
+                SystemSku = " 2430n "
+            }, 0x55, 0x70), "SKU comparison is trimmed and case-insensitive");
+            Check.True(HardwareAllowlist.Validate(new BoardIdentity
+            {
+                BoardManufacturer = "Axioo", BoardProduct = "Mybook Hype 5 AMD",
+                SystemManufacturer = x6.SystemManufacturer, SystemProduct = x6.SystemProduct,
+                SystemSku = x6.SystemSku
+            }, 0x55, 0x70) != null, "other Axioo board");
+            Check.True(HardwareAllowlist.Validate(x6, 0x55, 0x71) != null, "unsupported chip on Axioo");
+        });
+
+        yield return ("controller rejects Axioo when backlight registers are not a known Fn+F9 state", () =>
+        {
+            var board = new BoardIdentity
+            {
+                BoardManufacturer = "Axioo",
+                BoardProduct = "Mybook Hype 5 AMD X6",
+                SystemManufacturer = "Axioo",
+                SystemProduct = "Mybook Hype 5 AMD X6",
+                SystemSku = "2430N"
+            };
+            var provider = new MockBoardProvider(board);
+            var transport = new MockEcTransport();
+            transport.Regs[LedController.RegKblt] = 0x33;
+            transport.Regs[LedController.RegDcr1] = 0x33;
+            transport.Regs[LedController.RegGpcra1] = 0x00;
+            using var ctrl = LedController.Open(provider, transport, new MemoryEcBaselineStore(), () => 0, 240, _ => { });
+            var ex = Check.Throws<EcException>(() => ctrl.BeginControl(), "unknown Axioo state");
+            Check.Contains("Fn+F9", ex.Message, "actionable message");
+            Check.Equal(0, transport.Writes.Count, "no writes on unknown state");
+        });
+
+        yield return ("controller rejects Axioo states inconsistent with the captured register table", () =>
+        {
+            var board = new BoardIdentity
+            {
+                BoardManufacturer = "Axioo",
+                BoardProduct = "Mybook Hype 5 AMD X6",
+                SystemManufacturer = "Axioo",
+                SystemProduct = "Mybook Hype 5 AMD X6",
+                SystemSku = "2430N"
+            };
+            foreach (var (kblt, gpcra, dcr, ctr) in new (byte, byte, byte, byte)[]
+                     {
+                         (0x00, 0x00, 0xB8, 0xB8), // off must be GPIO
+                         (0x5C, 0x40, 0x5C, 0xB8), // dim must be PWM
+                         (0x5C, 0x00, 0xB8, 0xB8), // dim duty must track KBLT
+                         (0xB8, 0x00, 0x5C, 0xB8), // bright duty must track KBLT
+                         (0xB8, 0x00, 0xB8, 0xFF)  // unexpected PWM period
+                     })
+            {
+                var transport = new MockEcTransport();
+                transport.Regs[LedController.RegKblt] = kblt;
+                transport.Regs[LedController.RegGpcra1] = gpcra;
+                transport.Regs[LedController.RegDcr1] = dcr;
+                transport.Regs[LedController.RegCtr0] = ctr;
+                using var ctrl = LedController.Open(new MockBoardProvider(board), transport,
+                    new MemoryEcBaselineStore(), () => 0, 240, _ => { });
+                Check.Throws<EcException>(() => ctrl.BeginControl(),
+                    $"KBLT=0x{kblt:X2} GPCRA1=0x{gpcra:X2} DCR1=0x{dcr:X2} CTR0=0x{ctr:X2}");
+                Check.Equal(0, transport.Writes.Count, "no writes for rejected pattern");
+            }
+        });
+
+        yield return ("controller accepts Axioo off/dim/max Fn+F9 states without writes at open", () =>
+        {
+            var board = new BoardIdentity
+            {
+                BoardManufacturer = "Axioo",
+                BoardProduct = "Mybook Hype 5 AMD X6",
+                SystemManufacturer = "Axioo",
+                SystemProduct = "Mybook Hype 5 AMD X6",
+                SystemSku = "2430N"
+            };
+            // Values captured on the physical unit (BIOS 8.12, EC rev 0x02), plus the
+            // bright+GPIO state left behind after a previous baseline restore.
+            foreach (var (kblt, gpcra, dcr) in new (byte, byte, byte)[]
+                     { (0x00, 0x40, 0xB8), (0x5C, 0x00, 0x5C), (0xB8, 0x00, 0xB8), (0xB8, 0x40, 0xB8), (0x5C, 0x01, 0x5C) })
+            {
+                var transport = new MockEcTransport();
+                transport.Regs[LedController.RegKblt] = kblt;
+                transport.Regs[LedController.RegGpcra1] = gpcra;
+                transport.Regs[LedController.RegDcr1] = dcr;
+                var store = new MemoryEcBaselineStore();
+                using var ctrl = LedController.Open(new MockBoardProvider(board), transport, store, () => 0, 240, _ => { });
+                ctrl.BeginControl();
+                Check.Equal(0, transport.Regs[LedController.RegGpcra1] & 0xC0, $"PWM mode for KBLT=0x{kblt:X2}");
+                ctrl.EndControl();
+                Check.Equal(gpcra, transport.Regs[LedController.RegGpcra1], $"mux restored for KBLT=0x{kblt:X2}");
+                Check.Equal(dcr, transport.Regs[LedController.RegDcr1], $"duty restored for KBLT=0x{kblt:X2}");
+            }
+        });
+
         yield return ("controller rejects unsupported board before touching transport", () =>
         {
             var provider = new MockBoardProvider(new BoardIdentity { BoardManufacturer = "IP3", BoardProduct = "OTHER-BOARD" });
@@ -157,6 +309,61 @@ public static class HardwareTests
             Check.True(store.TryLoad() == null, "store cleared after recovery");
             ctrl.RecoverBaselineIfNeeded();
             Check.Equal(2, transport.Writes.Count, "second recovery no-op");
+        });
+
+        yield return ("Axioo recovery refuses to write when the live state is unknown", () =>
+        {
+            var board = new BoardIdentity
+            {
+                BoardManufacturer = "Axioo",
+                BoardProduct = "Mybook Hype 5 AMD X6",
+                SystemManufacturer = "Axioo",
+                SystemProduct = "Mybook Hype 5 AMD X6",
+                SystemSku = "2430N"
+            };
+            var transport = new MockEcTransport();
+            transport.Regs[LedController.RegKblt] = 0x33;
+            transport.Regs[LedController.RegDcr1] = 0x33;
+            transport.Regs[LedController.RegGpcra1] = 0x00;
+            var store = new MemoryEcBaselineStore();
+            store.Save(new EcBaseline
+            {
+                BoardProduct = "Mybook Hype 5 AMD X6", ChipId1 = 0x55, ChipId2 = 0x70,
+                Gpcra1 = 0x40, Dcr1 = 0xB8, Kblt = 0x00
+            });
+            using var ctrl = LedController.Open(new MockBoardProvider(board), transport, store, () => 0, 240, _ => { });
+            var ex = Check.Throws<EcException>(() => ctrl.RecoverBaselineIfNeeded(), "unknown state during recovery");
+            Check.Contains("Fn+F9", ex.Message, "actionable message");
+            Check.Equal(0, transport.Writes.Count, "no writes on unknown recovery state");
+            Check.True(store.TryLoad() != null, "baseline retained after refused recovery");
+        });
+
+        yield return ("Axioo recovery writes baseline when the live state matches a known Fn+F9 pattern", () =>
+        {
+            var board = new BoardIdentity
+            {
+                BoardManufacturer = "Axioo",
+                BoardProduct = "Mybook Hype 5 AMD X6",
+                SystemManufacturer = "Axioo",
+                SystemProduct = "Mybook Hype 5 AMD X6",
+                SystemSku = "2430N"
+            };
+            var transport = new MockEcTransport();
+            transport.Regs[LedController.RegKblt] = 0x5C;
+            transport.Regs[LedController.RegDcr1] = 0x5C;
+            transport.Regs[LedController.RegGpcra1] = 0x00;
+            var store = new MemoryEcBaselineStore();
+            store.Save(new EcBaseline
+            {
+                BoardProduct = "Mybook Hype 5 AMD X6", ChipId1 = 0x55, ChipId2 = 0x70,
+                Gpcra1 = 0x40, Dcr1 = 0xB8, Kblt = 0x00
+            });
+            using var ctrl = LedController.Open(new MockBoardProvider(board), transport, store, () => 0, 240, _ => { });
+            ctrl.RecoverBaselineIfNeeded();
+            Check.Equal(2, transport.Writes.Count, "recovery writes on known state");
+            Check.Equal(((ushort)LedController.RegDcr1, (byte)0xB8), transport.Writes[0], "restore DCR1");
+            Check.Equal(((ushort)LedController.RegGpcra1, (byte)0x40), transport.Writes[1], "restore GPCRA1");
+            Check.True(store.TryLoad() == null, "store cleared after recovery");
         });
 
         yield return ("controller rejects mismatched or corrupt baseline before writes", () =>
