@@ -52,6 +52,42 @@ public static class ServiceTests
             Check.False(rules.Any(r => r.IdentityReference.Equals(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null))), "no blanket Administrators");
         });
 
+        yield return ("service process ACL grants operator limited query only and preserves existing ACEs", () =>
+        {
+            IntPtr handle = System.Diagnostics.Process.GetCurrentProcess().Handle;
+            var fakeOperator = new SecurityIdentifier("S-1-5-21-1111111111-2222222222-3333333333-2001");
+            var before = ServiceProcessSecurity.ReadAllowAcesForTests(handle);
+            ServiceProcessSecurity.GrantQueryLimitedInformation(handle, fakeOperator);
+            var after = ServiceProcessSecurity.ReadAllowAcesForTests(handle);
+            Check.Equal(before.Count + 1, after.Count, "one explicit ACE added");
+            Check.True(after.Any(a => a.Sid.Equals(fakeOperator) && a.AccessMask == ServiceProcessSecurity.ProcessQueryLimitedInformation),
+                "operator gets PROCESS_QUERY_LIMITED_INFORMATION only");
+            Check.False(after.Any(a => a.Sid.Equals(fakeOperator) && (a.AccessMask & ~ServiceProcessSecurity.ProcessQueryLimitedInformation) != 0),
+                "operator gets no other process rights");
+            foreach (var oldAce in before)
+                Check.True(after.Any(a => a.Sid.Equals(oldAce.Sid) && a.AccessMask == oldAce.AccessMask),
+                    "existing ACE preserved: " + oldAce.Sid.Value);
+            Check.False(after.Any(a => a.Sid.Equals(new SecurityIdentifier(WellKnownSidType.WorldSid, null))),
+                "no Everyone ACE added");
+            Check.False(after.Any(a => a.Sid.Equals(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null))),
+                "no AuthenticatedUsers ACE added");
+            ServiceProcessSecurity.GrantQueryLimitedInformation(handle, fakeOperator);
+            var again = ServiceProcessSecurity.ReadAllowAcesForTests(handle);
+            Check.Equal(after.Count, again.Count, "grant is idempotent");
+        });
+
+        yield return ("service process ACL rejects invalid SID and handle fail-closed", () =>
+        {
+            IntPtr handle = System.Diagnostics.Process.GetCurrentProcess().Handle;
+            Check.Throws<EcException>(() => ServiceProcessSecurity.GrantQueryLimitedInformation(handle, null), "null SID rejected");
+            Check.Throws<EcException>(() => ServiceProcessSecurity.GrantQueryLimitedInformation(handle,
+                new SecurityIdentifier(WellKnownSidType.WorldSid, null)), "Everyone SID rejected");
+            Check.Throws<EcException>(() => ServiceProcessSecurity.GrantQueryLimitedInformation(handle,
+                new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null)), "AuthenticatedUsers SID rejected");
+            var fakeOperator = new SecurityIdentifier("S-1-5-21-1111111111-2222222222-3333333333-2002");
+            Check.Throws<EcException>(() => ServiceProcessSecurity.GrantQueryLimitedInformation(IntPtr.Zero, fakeOperator), "zero handle rejected");
+        });
+
         yield return ("pipe ACL and operator SID reject blanket well-known SIDs", () =>
         {
             foreach (var type in new[]

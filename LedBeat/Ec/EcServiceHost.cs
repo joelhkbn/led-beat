@@ -155,6 +155,8 @@ public sealed class EcServiceHost : IDisposable
             }
 
             controller.RecoverBaselineIfNeeded();
+            if (_options.ControllerFactory == null)
+                ServiceProcessSecurity.GrantOperatorQuery(sid);
         }
         catch
         {

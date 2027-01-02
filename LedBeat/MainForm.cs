@@ -1903,13 +1903,17 @@ public sealed class MainForm : Form
                 {
                     if (trustFailure || !_lblEc.IsError)
                     {
+                        bool serviceUpdateNeeded = ex is PipeServerTrustException trust && trust.ReasonCode == "process-access-denied";
                         _lblEc.Text = trustFailure
-                            ? "Layanan EC ditolak: " + ex.Message
+                            ? (serviceUpdateNeeded
+                                ? "Layanan EC ditolak: layanan perlu diperbarui. Jalankan LedBeat.exe --install-service sebagai Administrator."
+                                : "Layanan EC ditolak: " + ex.Message)
                             : "EC tidak tersedia: " + ex.Message;
                         _lblEc.IsError = true;
                     }
                     if (trustFailure)
-                        ShowStatus("Layanan EC tidak tepercaya: " + ex.Message);
+                        ShowStatus("Layanan EC tidak tepercaya: " + ex.Message +
+                            " Jalankan LedBeat.exe --install-service sebagai Administrator untuk memperbarui layanan.");
                     else if (_lblStatus.Text == "Siap." || string.IsNullOrEmpty(_lblStatus.Text))
                         ShowStatus("Klik Panduan untuk melihat cara pakai. Pasang layanan EC agar LED Beat bisa dipakai tanpa UAC.");
                 }

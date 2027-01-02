@@ -204,7 +204,7 @@ internal static class Program
                 case "/?":
                     Console.WriteLine("LED Beat — kontrol lampu keyboard ADVAN Work Plus 1701 (ITE IT5570E)");
                     Console.WriteLine("  LedBeat.exe                      Buka aplikasi GUI");
-                    Console.WriteLine("  LedBeat.exe --install-service    Pasang layanan EC (butuh admin sekali, GUI jadi tanpa UAC)");
+                    Console.WriteLine("  LedBeat.exe --install-service    Pasang/perbarui layanan EC (butuh admin sekali, GUI jadi tanpa UAC)");
                     Console.WriteLine("  LedBeat.exe --uninstall-service  Hapus layanan EC (butuh admin)");
                     Console.WriteLine("  LedBeat.exe --diag               Tampilkan info EC dan register");
                     Console.WriteLine("  LedBeat.exe --test-blink         Tes pola lampu (off/redup/terang/kedip) lalu pulihkan");
