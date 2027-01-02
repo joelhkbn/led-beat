@@ -533,9 +533,9 @@ internal sealed class PipeEcClient : IDisposable
 
         try
         {
-            long now = _clockMs();
             var previous = _trustedServer;
             var next = _trustVerifier.Revalidate(_pipe.SafePipeHandle, previous);
+            long now = _clockMs();
             if (next == null || next.ProcessId <= 0 || next.ProcessCreationTime <= 0 ||
                 next.ProcessId != previous.ProcessId ||
                 next.ProcessCreationTime != previous.ProcessCreationTime ||

@@ -332,6 +332,27 @@ public static class PipeTrustTests
             Check.Equal(0, server.BytesReceived, "no bytes with expired trust snapshot");
         });
 
+        yield return ("pipe client accepts fresh trust snapshot when clock ticks during revalidation", () =>
+        {
+            long now = 1000;
+            using var server = new RawPipeServer(EchoResponder);
+            var verifier = new SequenceVerifier(() => now)
+            {
+                OnRevalidate = _ =>
+                {
+                    now = 1001;
+                    return new TrustedPipeServer
+                    {
+                        ProcessId = 4242, ProcessCreationTime = 111, ExecutablePath = TrustTestData.ExpectedExe,
+                        VerifiedAtMs = now, LeaseExpiresAtMs = now + 5000
+                    };
+                }
+            };
+            using var client = PipeEcClient.ConnectToPipeForTests(server.PipeName, 2000, verifier, () => now);
+            Check.True(client.Ping(), "ping succeeds despite clock tick during revalidation");
+            Check.True(server.BytesReceived > 0, "command bytes sent");
+        });
+
         yield return ("pipe trust clock anomaly fails closed before bytes", () =>
         {
             long now = 1000;
