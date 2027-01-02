@@ -169,6 +169,9 @@ public static class UpdateChecker
                 ? (bd.GetString() ?? "") : "";
             if (body.Length > 20000) body = body.Substring(0, 20000);
 
+            if (latest.CompareTo(current) <= 0)
+                return null;
+
             var assets = new Dictionary<string, (string url, long size)>(StringComparer.Ordinal);
             if (!root.TryGetProperty("assets", out var assetsEl) || assetsEl.ValueKind != JsonValueKind.Array)
                 throw new UpdateRejectedException("release-assets-missing", "Rilis tidak memiliki daftar aset.");
@@ -190,7 +193,9 @@ public static class UpdateChecker
             if (!assets.TryGetValue(AssetName, out var payloadAsset))
                 throw new UpdateRejectedException("asset-missing", "Aset LedBeat.exe tidak ditemukan pada rilis.");
             if (!assets.ContainsKey(ManifestAssetName) || !assets.ContainsKey(SignatureAssetName))
-                throw new UpdateRejectedException("unsigned", "Rilis tidak memiliki manifest dan tanda tangan.");
+                throw new UpdateRejectedException("unsigned",
+                    $"Rilis {tag} belum ditandatangani (SignPath pending), jadi update otomatis dinonaktifkan. " +
+                    $"Unduh manual dari https://github.com/{Repo}/releases/tag/{tag} lalu cocokkan SHA-256.");
             downloadUrl = payloadAsset.url;
             assetSize = payloadAsset.size;
             if (!IsOfficialReleaseAssetUrl(downloadUrl, tag, AssetName))
@@ -199,9 +204,6 @@ public static class UpdateChecker
                 throw new UpdateRejectedException("size-invalid", "Ukuran aset rilis tidak valid.");
             ValidateManifestAssetUrl(assets[ManifestAssetName], tag, ManifestAssetName, ReleaseSignatureVerifier.MaxManifestBytes);
             ValidateManifestAssetUrl(assets[SignatureAssetName], tag, SignatureAssetName, ReleaseSignatureVerifier.MaxSignatureBytes);
-
-            if (latest.CompareTo(current) <= 0)
-                return null;
 
             byte[] manifestBytes;
             byte[] signatureBytes;

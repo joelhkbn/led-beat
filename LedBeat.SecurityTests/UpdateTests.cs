@@ -297,6 +297,28 @@ public static class UpdateTests
             finally { TestPaths.TryDelete(staging); }
         });
 
+        yield return ("CheckLatestAsync returns null for unsigned release when current version is same or newer", () =>
+        {
+            using var signer = new SigningFixture();
+            byte[] payload = UpdateFixtures.Payload();
+            var (manifest, sig, _) = UpdateFixtures.SignedInfo(signer, payload);
+            string json = ReleaseJson(manifest, sig, payload, includeManifest: false, includeSig: false);
+            string staging = TestPaths.NewTempDir("unsigned-current");
+            try
+            {
+                foreach (var current in new[] { new Version(1, 4, 2), new Version(1, 4, 3) })
+                {
+                    var handler = HandlerFor(manifest, sig, payload, releaseJson: json);
+                    var opts = Options(signer, staging, handler);
+                    opts.CurrentVersionOverride = current;
+                    var info = UpdateChecker.CheckLatestAsync(opts).GetAwaiter().GetResult();
+                    Check.True(info == null, "no update for current " + current);
+                    Check.False(handler.Requests.Contains(ManifestUrl()), "manifest not fetched for current " + current);
+                }
+            }
+            finally { TestPaths.TryDelete(staging); }
+        });
+
         yield return ("CheckLatestAsync rejects production trust store empty (SignPath pending)", () =>
         {
             using var signer = new SigningFixture();
