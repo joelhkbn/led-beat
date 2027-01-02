@@ -38,6 +38,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\LpcIO.bin" LogicalName="LedBeat.LpcIO.bin" />
     <InternalsVisibleTo Include="LedBeat.SecurityTests" />
+    <InternalsVisibleTo Include="LedBeat.SimulationTests" />
   </ItemGroup>
 
 </Project>

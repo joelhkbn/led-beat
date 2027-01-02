@@ -43,11 +43,18 @@ public sealed class ValueBadge : Control
 public sealed class StatusLine : Control
 {
     private bool _isError;
+    private bool _isWarning;
 
     public bool IsError
     {
         get => _isError;
         set { _isError = value; Invalidate(); }
+    }
+
+    public bool IsWarning
+    {
+        get => _isWarning;
+        set { _isWarning = value; Invalidate(); }
     }
 
     public bool GreenText { get; set; } = true;
@@ -72,14 +79,14 @@ public sealed class StatusLine : Control
         if (string.IsNullOrEmpty(Text)) return;
 
         float s = Theme.ScaleOf(this);
-        var dotColor = _isError ? Theme.Bad : Theme.Good;
+        var dotColor = _isError ? Theme.Bad : _isWarning ? Theme.GoldLight : Theme.Good;
         float cy = Height / 2f;
         using (var glow = new SolidBrush(Color.FromArgb(55, dotColor)))
             g.FillEllipse(glow, 1f * s, cy - 5.5f * s, 11f * s, 11f * s);
         using (var dot = new SolidBrush(dotColor))
             g.FillEllipse(dot, 3.5f * s, cy - 3.5f * s, 7f * s, 7f * s);
 
-        var textColor = _isError ? Theme.Bad : (GreenText ? Color.FromArgb(226, Theme.Good) : Theme.TextDim);
+        var textColor = _isError ? Theme.Bad : _isWarning ? Theme.GoldLight : (GreenText ? Color.FromArgb(226, Theme.Good) : Theme.TextDim);
         using var brush = new SolidBrush(textColor);
         var sf = new StringFormat
         {

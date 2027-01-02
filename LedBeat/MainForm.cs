@@ -10,10 +10,19 @@ namespace LedBeat;
 
 public sealed class MainForm : Form
 {
-    private EcClient _led;
+    private IEcClient _led;
     private List<AudioDeviceItem> _devices = new();
     private AudioEngine _engine;
     private BeatDetector _detector;
+    private SimulationEngine _simEngine;
+    private bool _simRunning;
+    private bool _simulationOnly;
+    private string _normalEcText;
+    private bool _normalEcIsError;
+    private readonly Func<IEcClient> _ecOpener;
+    private readonly AppSettings _testSettingsOverride;
+    private readonly Func<List<AudioDeviceItem>> _deviceLoader;
+    private readonly bool _skipSystemIntegrations;
     private System.Windows.Forms.Timer _uiTimer;
     private System.Windows.Forms.Timer _saveTimer;
     private AppSettings _settings = new();
@@ -51,7 +60,7 @@ public sealed class MainForm : Form
     private ThemedTrackBar _trkSens, _trkFade, _trkInterval, _trkBright, _trkManual;
     private ValueBadge _lblSens, _lblFade, _lblInterval, _lblBright, _lblManual;
     private ThemedButton _btnOff, _btnDim, _btnHigh;
-    private ThemedButton _btnStart, _btnStop, _btnTest, _btnDiag;
+    private ThemedButton _btnStart, _btnStop, _btnTest, _btnDiag, _btnSim;
     private VizPanel _viz;
     private GlassCard _cardAudio, _cardMode, _cardSettings, _cardManual;
     private Label _lblPreset, _lblCreator, _lblIdle, _lblMode;
@@ -163,9 +172,22 @@ public sealed class MainForm : Form
 
     private readonly bool _preview;
 
-    public MainForm(bool preview = false)
+    public MainForm(bool preview = false, bool simulationOnly = false)
+        : this(preview, simulationOnly, null, null, null, null, false)
     {
-        _preview = preview;
+    }
+
+    internal MainForm(bool preview, bool simulationOnly, IEcClient testHardware,
+        Func<IEcClient> testEcOpener = null, AppSettings testSettings = null,
+        Func<List<AudioDeviceItem>> testDeviceLoader = null, bool testSkipSystemIntegrations = false)
+    {
+        _preview = preview && !simulationOnly;
+        _simulationOnly = simulationOnly;
+        _ecOpener = testEcOpener;
+        _testSettingsOverride = testSettings;
+        _deviceLoader = testDeviceLoader;
+        _skipSystemIntegrations = testSkipSystemIntegrations;
+        if (simulationOnly) _led = testHardware;
         Text = "LED Beat — Lampu Keyboard Mengikuti Irama Lagu";
         AutoScaleMode = AutoScaleMode.None;
         ClientSize = Theme.Sz(this, 660, BaseHeight);
@@ -389,21 +411,32 @@ public sealed class MainForm : Form
 
     private void TrayToggleStart()
     {
+        if (_simRunning)
+        {
+            StopSimulation();
+            UpdateVisualizer();
+            return;
+        }
         if (_running)
         {
             StopRunning();
-            return;
-        }
-        if (_led == null)
-        {
-            RestoreFromTray();
-            ShowStatus("EC tidak tersedia.");
             return;
         }
         if (_modeIndex == 2)
         {
             RestoreFromTray();
             ShowStatus("Mode Manual aktif — pilih mode Kedip/Pulsa dulu.");
+            return;
+        }
+        if (_simulationOnly)
+        {
+            StartSimulation();
+            return;
+        }
+        if (_led == null)
+        {
+            RestoreFromTray();
+            ShowStatus("EC tidak tersedia — klik Coba tanpa lampu untuk simulasi tanpa perangkat.");
             return;
         }
         StartRunning();
@@ -413,25 +446,31 @@ public sealed class MainForm : Form
     {
         if (idx == _modeIndex || _busyTest) return;
         if (_running) StopRunning();
+        if (_simRunning) StopSimulation(false);
         _cmbMode.SelectedIndex = idx;
     }
 
     private void UpdateTrayMenuState()
     {
         string modeName = _modeIndex == 0 ? "Kedip" : _modeIndex == 1 ? "Pulsa" : "Manual";
-        string state = _running ? "Berjalan" : _powerPaused ? "Dijeda" : "Siap";
+        string state = _running ? "Berjalan" : _simRunning ? "Simulasi" : _simulationOnly ? "Mode simulasi" : _powerPaused ? "Dijeda" : "Siap";
         try { if (_trayIcon != null) _trayIcon.Text = $"LED Beat — {state} ({modeName})"; } catch { }
         if (_trayStartItem != null)
         {
-            _trayStartItem.Text = _running ? "Berhenti" : "Mulai";
-            _trayStartItem.Enabled = (_led != null || _preview) && (_running || _modeIndex != 2);
+            _trayStartItem.Text = (_running || _simRunning) ? "Berhenti" : "Mulai";
+            _trayStartItem.Enabled = _simulationOnly
+                ? (_running || _simRunning || _modeIndex != 2)
+                : ((_led != null || _preview) && (_running || _simRunning || _modeIndex != 2));
         }
+        if (_trayOptionsItem != null) _trayOptionsItem.Enabled = !_simulationOnly;
+        if (_trayCheckItem != null) _trayCheckItem.Enabled = !_simulationOnly;
         for (int i = 0; i < _trayModeItems.Length; i++)
             if (_trayModeItems[i] != null) _trayModeItems[i].Checked = _modeIndex == i;
     }
 
     private void ShowOptionsDialog()
     {
+        if (_simulationOnly) return;
         if (!Visible) RestoreFromTray();
         using var dlg = new OptionsForm(_settings);
         if (DialogHelper.ShowDialog(dlg, this) != DialogResult.OK) return;
@@ -449,12 +488,13 @@ public sealed class MainForm : Form
     private void ApplyHotkeys()
     {
         UnregisterHotkeys();
+        if (_simulationOnly || _skipSystemIntegrations) return;
         if (_settings != null && _settings.GlobalHotkeys) RegisterHotkeys();
     }
 
     private void RegisterHotkeys()
     {
-        if (!IsHandleCreated) return;
+        if (_simulationOnly || _skipSystemIntegrations || !IsHandleCreated) return;
         const uint mods = 0x0001 | 0x0002 | 0x4000;
         RegisterHotKey(Handle, HotkeyToggle, mods, (uint)Keys.L);
         RegisterHotKey(Handle, HotkeyModeBeat, mods, (uint)Keys.D1);
@@ -548,8 +588,10 @@ public sealed class MainForm : Form
         {
             case HotkeyToggle:
                 if (_running) StopRunning();
+                else if (_simRunning) { StopSimulation(); UpdateVisualizer(); }
                 else if (_modeIndex == 2) ShowStatus("Mode Manual aktif — Ctrl+Alt+1/2 untuk mode Beat/Pulsa.");
-                else if (_led != null && !_busyTest) StartRunning();
+                else if (_simulationOnly && !_busyTest) StartSimulation();
+                else if (!_simulationOnly && _led != null && !_busyTest) StartRunning();
                 break;
             case HotkeyModeBeat:
                 SelectModeFromTray(0);
@@ -638,13 +680,21 @@ public sealed class MainForm : Form
     {
         if (_busyTest || IsDisposed) return;
         _resumeAfterPowerPause = false;
+        if (_simRunning)
+        {
+            StopSimulation(false);
+            UpdateVisualizer();
+            ShowStatus("Simulasi dijeda — " + reason + ".");
+            UpdateTrayMenuState();
+            return;
+        }
         if (_running)
         {
             StopRunning();
             _resumeAfterPowerPause = true;
             ShowStatus("Dijeda otomatis — " + reason + ".");
         }
-        else if (_led != null && _led.Controlling)
+        else if (!_simulationOnly && _led != null && _led.Controlling)
         {
             _pausedManualDuty = _manualDuty;
             _resumeAfterPowerPause = true;
@@ -658,7 +708,7 @@ public sealed class MainForm : Form
     {
         if (!_resumeAfterPowerPause) return;
         _resumeAfterPowerPause = false;
-        if (IsDisposed) return;
+        if (IsDisposed || _simulationOnly) return;
         if (_modeIndex == 2)
         {
             if (_led != null)
@@ -680,13 +730,13 @@ public sealed class MainForm : Form
             UpdateTrayMenuState();
             return;
         }
-        if (_led != null && !_running && !_busyTest)
+        if (_led != null && !_running && !_simRunning && !_busyTest)
             StartRunning();
     }
 
     private void CheckIdleAutoOff()
     {
-        if (!_running || _busyTest || _settings == null) return;
+        if ((!_running && !_simRunning) || _busyTest || _settings == null) return;
         int mins = _settings.IdleOffMinutes;
         if (mins <= 0) return;
         long now = Environment.TickCount64;
@@ -696,6 +746,12 @@ public sealed class MainForm : Form
         if (last <= 0) return;
         if (now - last >= mins * 60000L)
         {
+            if (_simRunning)
+            {
+                StopSimulation(false);
+                ShowStatus($"Simulasi auto-off: tidak ada audio sintetis selama {mins} menit.");
+                return;
+            }
             StopRunning();
             ShowStatus($"Auto-off: tidak ada audio selama {mins} menit.");
             try
@@ -838,6 +894,32 @@ public sealed class MainForm : Form
         _btnTest.Click += BtnTest_Click;
         Controls.Add(_btnTest);
 
+        _btnSim = new ThemedButton
+        {
+            Text = "Coba tanpa lampu",
+            Icon = IconType.Play,
+            Style = ButtonStyle.Glass,
+            Radius = 12f,
+            IconSize = 14f,
+            IconGap = 7f,
+            Font = Theme.MakeSemibold(9.5f)
+        };
+        _optionsTip.SetToolTip(_btnSim,
+            "Coba tanpa lampu: jalankan preset Blink/Pulse dengan beat sintetis tanpa EC, audio, atau lampu keyboard.");
+        _btnSim.Click += (_, _) =>
+        {
+            if (_simRunning)
+            {
+                StopSimulation();
+                UpdateVisualizer();
+            }
+            else
+            {
+                StartSimulation();
+            }
+        };
+        Controls.Add(_btnSim);
+
         _btnDiag = new ThemedButton
         {
             Text = "Info EC",
@@ -918,6 +1000,14 @@ public sealed class MainForm : Form
         guideItem.Click += (_, _) => ShowGuideDialog();
         var diagItem = MakeItem("Info EC", Theme.TextMain);
         diagItem.Click += (_, _) => BtnDiag_Click(this, EventArgs.Empty);
+        if (_simulationOnly)
+        {
+            _moreUpdateItem.Text = "Cek update (nonaktif di simulasi)";
+            _moreUpdateItem.Enabled = false;
+            _moreUpdateItem.ForeColor = Theme.TextMuted;
+            diagItem.Enabled = false;
+            diagItem.ForeColor = Theme.TextMuted;
+        }
         menu.Items.Add(_moreUpdateItem);
         menu.Items.Add(guideItem);
         menu.Items.Add(new ToolStripSeparator());
@@ -1403,7 +1493,7 @@ public sealed class MainForm : Form
     {
         if (_cardAudio == null || _cardMode == null || _cardSettings == null || _cardManual == null ||
             _btnGuide == null || _btnUpdate == null || _btnOptions == null || _btnMore == null || _chkAutostart == null ||
-            _btnStart == null || _btnStop == null || _btnTest == null || _btnDiag == null || _viz == null ||
+            _btnStart == null || _btnStop == null || _btnTest == null || _btnDiag == null || _btnSim == null || _viz == null ||
             _lblEc == null || _lblStatus == null || _lblCreator == null || _btnMin == null || _btnMax == null ||
             _btnClose == null || _toggleAdvanced == null || _toggleManual == null || _lblMode == null ||
             _lblPreset == null || _cmbDevice == null || _btnRefresh == null || _cmbMode == null ||
@@ -1492,12 +1582,15 @@ public sealed class MainForm : Form
         _cardManual.SetBounds(side, y4, cardW, hManual);
         _viz.SetBounds(side, yViz, cardW, hViz);
 
-        int btnGap = I(12);
-        int primaryW = (int)Math.Round((cardW - btnGap) * 0.68);
-        int secondW = cardW - btnGap - primaryW;
+        int btnGap = I(8);
+        int innerW = cardW - btnGap * 2;
+        int primaryW = (int)Math.Round(innerW * 0.42);
+        int testW = (int)Math.Round(innerW * 0.27);
+        int simW = innerW - primaryW - testW;
         _btnStart.SetBounds(side, yButtons, primaryW, btnH);
         _btnStop.SetBounds(side, yButtons, primaryW, btnH);
-        _btnTest.SetBounds(side + primaryW + btnGap, yButtons, secondW, btnH);
+        _btnTest.SetBounds(side + primaryW + btnGap, yButtons, testW, btnH);
+        _btnSim.SetBounds(side + primaryW + btnGap + testW + btnGap, yButtons, simW, btnH);
         _btnDiag.SetBounds(0, 0, 1, 1);
 
         _lblCreator.SetBounds(w - side - I(150), yFooter, I(150), footH);
@@ -1720,7 +1813,7 @@ public sealed class MainForm : Form
 
     private void MainForm_Shown(object sender, EventArgs e)
     {
-        if (_preview || _settings == null || !_settings.StartMinimized) return;
+        if (_preview || _simulationOnly || _settings == null || !_settings.StartMinimized) return;
         BeginInvoke(new Action(() =>
         {
             if (!IsDisposed && Visible) HideToTray();
@@ -1733,23 +1826,40 @@ public sealed class MainForm : Form
         MinimumSize = Theme.Sz(this, 640, _baseHeight);
         LayoutUi();
         RebuildBackground();
-        _settings = AppSettings.Load();
+        _settings = _testSettingsOverride ?? AppSettings.Load();
 
         _suppressAutostart = true;
-        try { _chkAutostart.Checked = AutostartManager.IsEnabled(); } catch { }
+        try
+        {
+            _chkAutostart.Checked = !_simulationOnly && !_skipSystemIntegrations && AutostartManager.IsEnabled();
+        }
+        catch { }
         _suppressAutostart = false;
+        _chkAutostart.Enabled = !_simulationOnly;
 
-        if (_preview)
+        if (_simulationOnly)
+        {
+            _lblEc.Text = SimulationIdleText("pilih Blink/Pulse lalu klik Coba tanpa lampu");
+            _lblEc.IsError = false;
+            _lblEc.IsWarning = true;
+            _cmbDevice.ClearItems();
+            _cmbDevice.AddItem("Beat sintetis 120 BPM — tanpa perangkat audio");
+            _cmbDevice.SelectedIndex = 0;
+            if (_cardAudio != null) _cardAudio.Title = "Sumber audio (simulasi tanpa perangkat)";
+            _refreshTip?.SetToolTip(_btnRefresh, "Nonaktif di simulasi tanpa perangkat audio");
+        }
+        else if (_preview)
         {
             _led = null;
             _lblEc.Text = "Keyboard terhubung — ITE IT5570 rev 0x02 • KBLT=0x00 GPCRA1=0x40 DCR1=0xB8 CTR0=0xB8";
             _lblEc.IsError = false;
+            _lblEc.IsWarning = false;
         }
         else
         {
             try
             {
-                _led = EcClient.Open();
+                _led = _ecOpener != null ? _ecOpener() : EcClient.Open();
                 ApplyEcConnected();
             }
             catch (Exception ex)
@@ -1806,52 +1916,66 @@ public sealed class MainForm : Form
             }
         }
 
-        LoadAudioDevices();
+        if (!_simulationOnly) LoadAudioDevices();
         ApplyValues(_settings.ToPreset());
         _currentPreset = !string.IsNullOrEmpty(_settings.LastPreset) && _settings.Presets.ContainsKey(_settings.LastPreset)
             ? _settings.LastPreset
             : "";
         RefreshPresetCombo(_currentPreset);
 
+        if (!_simulationOnly)
+        {
+            _normalEcText = _lblEc.Text;
+            _normalEcIsError = _lblEc.IsError;
+        }
+
         _saveTimer = new System.Windows.Forms.Timer { Interval = 700 };
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveSettingsNow(); };
 
         _uiTimer = new System.Windows.Forms.Timer { Interval = 33 };
         _uiTimer.Tick += (_, _) => UpdateVisualizer();
-        _uiTimer.Start();
+        if (!_simulationOnly) _uiTimer.Start();
 
         UpdateUiState();
-        if (_led != null || _preview)
+        if (_simulationOnly)
+        {
+            ShowStatus("Mode simulasi tanpa lampu — pilih preset Blink/Pulse lalu klik Coba tanpa lampu.");
+            UpdateVisualizer();
+        }
+        else if (_led != null || _preview)
         {
             if (_modeIndex == 2 && _led != null) ApplyManualFromSlider();
             ShowStatus("Siap. Pilih sumber audio lalu klik Mulai, atau buka Kontrol manual.");
         }
 
-        _updateCts = new CancellationTokenSource();
-        _updateTimer = new System.Windows.Forms.Timer { Interval = 6 * 60 * 60 * 1000 };
-        _updateTimer.Tick += async (_, _) =>
+        if (!_simulationOnly && !_skipSystemIntegrations)
         {
-            _updateTimer.Stop();
-            await CheckForUpdatesAsync(false);
-            if (!IsDisposed && !_updating) _updateTimer.Start();
-        };
-        _updateTimer.Start();
-        _ = CheckForUpdatesOnStartupAsync();
+            _updateCts = new CancellationTokenSource();
+            _updateTimer = new System.Windows.Forms.Timer { Interval = 6 * 60 * 60 * 1000 };
+            _updateTimer.Tick += async (_, _) =>
+            {
+                _updateTimer.Stop();
+                await CheckForUpdatesAsync(false);
+                if (!IsDisposed && !_updating) _updateTimer.Start();
+            };
+            _updateTimer.Start();
+            _ = CheckForUpdatesOnStartupAsync();
 
-        try { _sessionNotifyRegistered = WTSRegisterSessionNotification(Handle, 0); } catch { }
-        try
-        {
-            var displayGuid = GuidConsoleDisplayState;
-            _displayNotifyHandle = RegisterPowerSettingNotification(Handle, ref displayGuid, 0);
+            try { _sessionNotifyRegistered = WTSRegisterSessionNotification(Handle, 0); } catch { }
+            try
+            {
+                var displayGuid = GuidConsoleDisplayState;
+                _displayNotifyHandle = RegisterPowerSettingNotification(Handle, ref displayGuid, 0);
+            }
+            catch { }
+            ApplyHotkeys();
         }
-        catch { }
-        ApplyHotkeys();
 
-        if (_settings.AutoStartOnLaunch && _led != null && _modeIndex != 2)
+        if (!_simulationOnly && !_skipSystemIntegrations && _settings.AutoStartOnLaunch && _led != null && _modeIndex != 2)
         {
             BeginInvoke(new Action(() =>
             {
-                if (!IsDisposed && _led != null && !_running && !_busyTest && _settings.AutoStartOnLaunch)
+                if (!IsDisposed && _led != null && !_running && !_simRunning && !_busyTest && _settings.AutoStartOnLaunch)
                     StartRunning();
             }));
         }
@@ -1859,6 +1983,7 @@ public sealed class MainForm : Form
 
     private async Task CheckForUpdatesOnStartupAsync()
     {
+        if (_simulationOnly || _skipSystemIntegrations) return;
         try
         {
             await Task.Delay(900, _updateCts.Token);
@@ -1870,7 +1995,7 @@ public sealed class MainForm : Form
 
     private async Task CheckForUpdatesAsync(bool manual)
     {
-        if (_updateChecking || _updating) return;
+        if (_simulationOnly || _skipSystemIntegrations || _updateChecking || _updating) return;
         _updateChecking = true;
         if (manual && !IsDisposed) ShowStatus("Memeriksa update…");
         try
@@ -2010,10 +2135,20 @@ public sealed class MainForm : Form
         string via = _led.IsServiceBacked ? " • via layanan" : "";
         _lblEc.Text = $"Keyboard terhubung — {_led.Info} • KBLT=0x{snap.Kblt:X2} GPCRA1=0x{snap.Gpcra1:X2} DCR1=0x{snap.Dcr1:X2}{via}";
         _lblEc.IsError = false;
+        _lblEc.IsWarning = false;
+        _normalEcText = _lblEc.Text;
+        _normalEcIsError = false;
     }
 
     private void ChkAutostart_CheckedChanged(object sender, EventArgs e)
     {
+        if (_simulationOnly)
+        {
+            _suppressAutostart = true;
+            try { _chkAutostart.Checked = false; } catch { }
+            _suppressAutostart = false;
+            return;
+        }
         if (_suppressAutostart) return;
         try
         {
@@ -2033,8 +2168,9 @@ public sealed class MainForm : Form
 
     private void LoadAudioDevices()
     {
+        if (_simulationOnly) return;
         string want = _settings.SelectedDevice;
-        _devices = AudioEngine.EnumerateDevices();
+        _devices = _deviceLoader != null ? _deviceLoader() : AudioEngine.EnumerateDevices();
         _cmbDevice.ClearItems();
         foreach (var d in _devices) _cmbDevice.AddItem(d);
         if (_cmbDevice.Count > 0)
@@ -2062,19 +2198,28 @@ public sealed class MainForm : Form
         int newMode = _cmbMode.SelectedIndex;
         if (newMode == _modeIndex) return;
 
+        bool wasSim = _simRunning;
+        if (wasSim) StopSimulation(false);
         if (_running) StopRunning();
-        else if (_led != null && _led.Controlling)
-        {
-            try { _led.EndControl(); } catch { }
-        }
+        else if (!wasSim) ReleaseHardwareControl();
 
         _modeIndex = newMode;
         Volatile.Write(ref _modeForAudio, newMode);
         UpdateUiState();
-        UpdateVisualizer();
+        if (_simulationOnly)
+        {
+            SetSimulationBanner(false, 0, stopped: false);
+            UpdateVisualizer();
+        }
+        else
+        {
+            UpdateVisualizer();
+        }
 
-        if (newMode == 2 && _led != null)
+        if (newMode == 2 && !wasSim && !_simulationOnly && _led != null)
             ApplyManualFromSlider();
+        else if (newMode == 2 && _simulationOnly)
+            ShowStatus("Mode Manual tidak memakai simulasi — pilih Blink atau Pulse.");
         else
             ShowStatus(newMode == 0 ? "Mode Kedip saat Beat dipilih." : "Mode Pulsa Bass dipilih.");
         ScheduleSave();
@@ -2095,7 +2240,7 @@ public sealed class MainForm : Form
 
     private void TrkManual_ValueChanged(object sender, EventArgs e)
     {
-        if (_suppressManualChange)
+        if (_suppressManualChange || _simulationOnly || _simRunning)
         {
             UpdateManualLabel();
             return;
@@ -2104,10 +2249,7 @@ public sealed class MainForm : Form
         if (_cmbMode.SelectedIndex != 2)
         {
             if (_running) StopRunning();
-            else if (_led != null && _led.Controlling)
-            {
-                try { _led.EndControl(); } catch { }
-            }
+            else ReleaseHardwareControl();
             _suppressModeChange = true;
             _cmbMode.SelectedIndex = 2;
             _suppressModeChange = false;
@@ -2136,6 +2278,13 @@ public sealed class MainForm : Form
         _manualDuty = duty;
         UpdateManualLabel();
 
+        if (_simulationOnly || _simRunning)
+        {
+            ShowStatus(_simulationOnly
+                ? "Mode Manual tidak memakai simulasi — pilih Blink atau Pulse."
+                : "Hentikan simulasi dulu untuk kontrol manual.");
+            return;
+        }
         if (_led == null)
         {
             ShowStatus("EC tidak tersedia — kontrol manual tidak bisa dipakai.");
@@ -2243,24 +2392,25 @@ public sealed class MainForm : Form
         if (string.IsNullOrEmpty(name)) { UpdateUiState(); return; }
         if (!_settings.Presets.TryGetValue(name, out var preset) || preset == null) return;
 
+        bool wasSim = _simRunning;
+        if (wasSim) StopSimulation(false);
         if (_running) StopRunning();
-        else if (_led != null && _led.Controlling)
-        {
-            try { _led.EndControl(); } catch { }
-        }
+        else if (!wasSim) ReleaseHardwareControl();
 
         ApplyValues(preset);
         _currentPreset = name;
         _settings.ApplyPreset(preset);
         _settings.LastPreset = name;
         UpdateUiState();
-        if (_modeIndex == 2 && _led != null) ApplyManualFromSlider();
+        if (_modeIndex == 2 && !wasSim && !_simulationOnly && _led != null) ApplyManualFromSlider();
+        if (_simulationOnly) SetSimulationBanner(false, 0, stopped: false);
         ScheduleSave();
         ShowStatus($"Preset \"{name}\" dimuat.");
     }
 
     private void BtnSavePreset_Click(object sender, EventArgs e)
     {
+        if (_simulationOnly) return;
         string selected = _cmbPreset.SelectedItem as string;
         string initial = !string.IsNullOrEmpty(selected) ? selected : $"Preset {_settings.Presets.Count + 1}";
         string name = PromptForm.ShowDialog(this, "Simpan Preset", "Nama preset:", initial);
@@ -2282,6 +2432,7 @@ public sealed class MainForm : Form
 
     private void BtnDelPreset_Click(object sender, EventArgs e)
     {
+        if (_simulationOnly) return;
         string name = _cmbPreset.SelectedItem as string;
         if (string.IsNullOrEmpty(name)) return;
         var ans = MessageBox.Show(this, $"Hapus preset \"{name}\"?", "LED Beat",
@@ -2297,13 +2448,14 @@ public sealed class MainForm : Form
 
     private void ScheduleSave()
     {
-        if (_saveTimer == null) return;
+        if (_simulationOnly || _skipSystemIntegrations || _saveTimer == null) return;
         _saveTimer.Stop();
         _saveTimer.Start();
     }
 
     private void SaveSettingsNow()
     {
+        if (_simulationOnly || _skipSystemIntegrations) return;
         try
         {
             _settings.SelectedDevice = (_cmbDevice.SelectedItem as AudioDeviceItem)?.DisplayName ?? _settings.SelectedDevice;
@@ -2323,9 +2475,153 @@ public sealed class MainForm : Form
         }
     }
 
+    private void ReleaseHardwareControl()
+    {
+        if (_simulationOnly || _led == null) return;
+        if (!_led.Controlling) return;
+        try { _led.EndControl(); } catch { }
+    }
+
+    private string SimulationModeName() => _modeIndex == 1 ? "Pulse" : "Blink";
+
+    private static string SimulationIdleText(string note) =>
+        "MODE SIMULASI — tanpa lampu/EC/audio • " + note;
+
+    private void RestoreEcStatus()
+    {
+        if (_lblEc == null) return;
+        if (_simulationOnly)
+        {
+            SetSimulationBanner(false, 0, stopped: false);
+            return;
+        }
+        _lblEc.IsWarning = false;
+        _lblEc.IsError = _normalEcIsError;
+        _lblEc.Text = _normalEcText ?? "EC tidak tersedia.";
+    }
+
+    private void SetSimulationBanner(bool active, int duty, bool stopped = false)
+    {
+        if (_lblEc == null) return;
+        if (active)
+        {
+            int pct = (int)Math.Round(duty * 100.0 / LedController.DutyMax);
+            string text = $"MODE SIMULASI AKTIF — kecerahan keyboard {pct}% (0x{duty:X2}) • {SimulationModeName()} • tanpa EC/lampu/audio";
+            if (_lblEc.Text != text) _lblEc.Text = text;
+            _lblEc.IsError = false;
+            _lblEc.IsWarning = true;
+            return;
+        }
+        if (_simulationOnly)
+        {
+            string text = stopped
+                ? SimulationIdleText("dihentikan • klik Coba tanpa lampu untuk ulang")
+                : SimulationIdleText("pilih Blink/Pulse lalu klik Coba tanpa lampu");
+            if (_lblEc.Text != text) _lblEc.Text = text;
+            _lblEc.IsError = false;
+            _lblEc.IsWarning = true;
+        }
+        else
+        {
+            RestoreEcStatus();
+        }
+    }
+
+    private void StartSimulation()
+    {
+        if (_busyTest || _simRunning) return;
+        if (_modeIndex == 2)
+        {
+            ShowStatus("Mode Manual aktif — pilih mode Blink atau Pulse dulu untuk Coba tanpa lampu.");
+            return;
+        }
+        if (_modeIndex != 0 && _modeIndex != 1) return;
+        if (_running)
+        {
+            StopRunning();
+            if (_running) return;
+        }
+        if (!_simulationOnly && _normalEcText == null)
+        {
+            _normalEcText = _lblEc.Text;
+            _normalEcIsError = _lblEc.IsError;
+        }
+        if (_simEngine == null) _simEngine = new SimulationEngine(LedController.DutyMax);
+        _simEngine.Reset();
+        ApplySimulationSettings();
+        _resumeAfterPowerPause = false;
+        _simRunning = true;
+        _lastIdleCheckMs = 0;
+        Interlocked.Exchange(ref _lastSoundMs, Environment.TickCount64);
+        Interlocked.Exchange(ref _uiBeatFlashUntil, 0);
+        Volatile.Write(ref _uiLevel, 0f);
+        if (_uiTimer != null && !_uiTimer.Enabled) _uiTimer.Start();
+        SetSimulationBanner(true, 0);
+        UpdateUiState();
+        ShowStatus($"Simulasi tanpa lampu — {SimulationModeName()} • beat sintetis 120 BPM • tanpa EC/audio.");
+        UpdateVisualizer();
+    }
+
+    private void StopSimulation(bool announce = true)
+    {
+        bool wasRunning = _simRunning;
+        _simRunning = false;
+        _resumeAfterPowerPause = false;
+        _simEngine?.Reset();
+        Volatile.Write(ref _uiLevel, 0f);
+        Interlocked.Exchange(ref _uiBeatFlashUntil, 0);
+        lock (_applyLock)
+        {
+            _appliedOn = false;
+            _appliedDuty = 255;
+        }
+        SetSimulationBanner(false, 0, stopped: wasRunning);
+        if (_viz != null)
+        {
+            _viz.Paused = _simulationOnly;
+            _viz.SimulationMode = _simulationOnly;
+            _viz.SimulatedBrightness = 0f;
+            _viz.Level = 0f;
+            _viz.Flash = false;
+            _viz.Invalidate();
+        }
+        if (_simulationOnly) _uiTimer?.Stop();
+        UpdateUiState();
+        if (wasRunning && announce)
+            ShowStatus("Simulasi dihentikan — tidak ada lampu/EC yang diubah.");
+    }
+
+    private void ApplySimulationSettings()
+    {
+        var engine = _simEngine;
+        if (engine == null) return;
+        var sim = engine.Settings;
+        sim.ModeIndex = _modeIndex == 1 ? 1 : 0;
+        sim.IdleDuty = _cmbIdle.SelectedIndex == 1 ? LedController.DutyDim : LedController.DutyOff;
+        sim.MaxDuty = Math.Clamp(Volatile.Read(ref _maxDuty), 0, LedController.DutyMax);
+        sim.FadeMs = Math.Clamp(Volatile.Read(ref _fadeMs), 30, 2000);
+        sim.MinIntervalMs = Math.Clamp(Volatile.Read(ref _minIntervalMs), 1, 2000);
+        sim.SensitivityX10 = Math.Clamp(Volatile.Read(ref _sensitivityX10), 1, 100);
+        sim.DutyLimit = LedController.DutyMax;
+    }
+
+    private void AdvanceSimulation(int elapsedMs)
+    {
+        if (!_simRunning || _simEngine == null) return;
+        ApplySimulationSettings();
+        _simEngine.Advance(elapsedMs);
+        Volatile.Write(ref _uiLevel, _simEngine.Level);
+        long lastBeat = _simEngine.LastBeatTimeMs;
+        bool flashing = lastBeat != long.MinValue && _simEngine.TimeMs - lastBeat <= 140;
+        Interlocked.Exchange(ref _uiBeatFlashUntil, flashing ? Environment.TickCount64 + 140 : 0);
+        if (_simEngine.Level > 0.003f || (lastBeat != long.MinValue && _simEngine.TimeMs - lastBeat < 300))
+            Interlocked.Exchange(ref _lastSoundMs, Environment.TickCount64);
+        SetSimulationBanner(true, _simEngine.Duty);
+    }
+
     private void StartRunning()
     {
-        if (_led == null || _running || _modeIndex == 2) return;
+        if (_simulationOnly || _led == null || _running || _simRunning || _modeIndex == 2) return;
         _resumeAfterPowerPause = false;
         var dev = _cmbDevice.SelectedItem as AudioDeviceItem;
         if (dev == null)
@@ -2380,6 +2676,17 @@ public sealed class MainForm : Form
 
     private void StopRunning()
     {
+        if (_simRunning)
+        {
+            StopSimulation();
+            UpdateVisualizer();
+            return;
+        }
+        if (_simulationOnly)
+        {
+            UpdateUiState();
+            return;
+        }
         bool wasRunning = _running;
         _resumeAfterPowerPause = false;
         lock (_applyLock)
@@ -2455,27 +2762,14 @@ public sealed class MainForm : Form
             if (mode == 0)
             {
                 long start = Interlocked.Read(ref _beatStartMs);
-                double env = 0.0;
-                if (start != long.MinValue)
-                {
-                    double elapsed = now - start;
-                    env = Math.Clamp(1.0 - elapsed / fadeMs, 0.0, 1.0);
-                }
-                double shaped = env * env * (3.0 - 2.0 * env);
-                int duty = (int)Math.Round(idle + shaped * (maxDuty - idle));
-                ApplyDuty(duty);
+                ApplyDuty(BrightnessModel.BlinkDuty(now, start, idle, maxDuty, fadeMs, LedController.DutyMax));
             }
             else if (mode == 1)
             {
-                double target = Math.Pow(Math.Clamp(level, 0f, 1f), 1.4);
                 long last = _lastAudioMs;
                 double dt = last == 0 ? 0.01 : Math.Clamp((now - last) / 1000.0, 0.002, 0.1);
                 _lastAudioMs = now;
-                double attack = 1.0 - Math.Exp(-dt / 0.012);
-                double release = 1.0 - Math.Exp(-dt / 0.16);
-                if (target > _pulseEnv) _pulseEnv += (target - _pulseEnv) * attack;
-                else _pulseEnv += (target - _pulseEnv) * release;
-                ApplyDuty((int)Math.Round(_pulseEnv * maxDuty));
+                ApplyDuty(BrightnessModel.PulseDuty(ref _pulseEnv, level, dt, maxDuty, LedController.DutyMax));
             }
         }
         catch
@@ -2486,7 +2780,7 @@ public sealed class MainForm : Form
 
     private void ApplyDuty(int duty)
     {
-        if (_led == null) return;
+        if (_simulationOnly || _simRunning || _led == null) return;
         duty = Math.Clamp(duty, 0, LedController.DutyMax);
         lock (_applyLock)
         {
@@ -2500,12 +2794,9 @@ public sealed class MainForm : Form
 
     private async void BtnTest_Click(object sender, EventArgs e)
     {
-        if (_led == null || _busyTest) return;
+        if (_simulationOnly || _simRunning || _led == null || _busyTest) return;
         if (_running) StopRunning();
-        else if (_led.Controlling)
-        {
-            try { _led.EndControl(); } catch { }
-        }
+        else ReleaseHardwareControl();
 
         _busyTest = true;
         UpdateUiState();
@@ -2528,7 +2819,7 @@ public sealed class MainForm : Form
 
     private void BtnDiag_Click(object sender, EventArgs e)
     {
-        if (_led == null) return;
+        if (_simulationOnly || _led == null) return;
         try
         {
             var s = _led.ReadSnapshot();
@@ -2551,23 +2842,32 @@ public sealed class MainForm : Form
 
     private void UpdateUiState()
     {
+        if (_btnStart == null || _btnStop == null || _btnTest == null || _btnDiag == null || _btnSim == null) return;
         bool manual = _modeIndex == 2;
-        bool ecReady = _led != null || _preview;
-        _btnStart.Visible = !_running;
-        _btnStop.Visible = _running;
-        _btnStart.Enabled = ecReady && !manual && !_running && !_busyTest;
-        _btnStop.Enabled = _running;
-        _btnTest.Enabled = ecReady && !_busyTest;
-        _btnDiag.Enabled = ecReady;
-        _cmbMode.Enabled = !_running && !_busyTest;
-        _cmbDevice.Enabled = !_running;
-        _btnRefresh.Enabled = !_running;
-        _cmbIdle.Enabled = _modeIndex == 0 && !_running;
-        _btnOff.Enabled = _btnDim.Enabled = _btnHigh.Enabled = ecReady && !_busyTest;
-        _trkManual.Enabled = ecReady && !_busyTest;
-        _btnSavePreset.Enabled = !_busyTest;
-        _btnDelPreset.Enabled = _cmbPreset.SelectedItem != null && !_busyTest;
+        bool ecReady = (_led != null || _preview) && !_simulationOnly;
+        _btnStart.Visible = !_running && !_simRunning;
+        _btnStop.Visible = _running || _simRunning;
+        _btnStart.Enabled = ecReady && !manual && !_running && !_simRunning && !_busyTest;
+        _btnStop.Enabled = _running || _simRunning;
+        _btnTest.Enabled = ecReady && !_busyTest && !_simRunning;
+        _btnDiag.Enabled = ecReady && !_simRunning;
+        _btnSim.Enabled = !_busyTest && !_simRunning;
+        _btnSim.Text = _simRunning ? "Hentikan simulasi" : "Coba tanpa lampu";
+        _btnSim.Icon = _simRunning ? IconType.Stop : IconType.Play;
+        _btnSim.Active = _simRunning;
+        _btnSim.Invalidate();
+        _cmbMode.Enabled = !_running && !_simRunning && !_busyTest;
+        _cmbDevice.Enabled = !_running && !_simRunning && !_simulationOnly;
+        _btnRefresh.Enabled = !_running && !_simRunning && !_simulationOnly;
+        _cmbIdle.Enabled = _modeIndex == 0 && !_running && !_simRunning;
+        _btnOff.Enabled = _btnDim.Enabled = _btnHigh.Enabled = ecReady && !_busyTest && !_simRunning;
+        _trkManual.Enabled = ecReady && !_busyTest && !_simRunning;
+        _btnSavePreset.Enabled = !_busyTest && !_simulationOnly;
+        _btnDelPreset.Enabled = _cmbPreset.SelectedItem != null && !_busyTest && !_simulationOnly;
         _cmbPreset.Enabled = !_busyTest;
+        _chkAutostart.Enabled = !_simulationOnly;
+        if (_btnOptions != null) _btnOptions.Enabled = !_simulationOnly;
+        if (_simulationOnly && _btnUpdate != null) _btnUpdate.Visible = false;
 
         _optionsTip.SetToolTip(_cmbMode, _modeIndex switch
         {
@@ -2582,19 +2882,44 @@ public sealed class MainForm : Form
     {
         CheckIdleAutoOff();
         bool manual = _modeIndex == 2;
-        _viz.ManualMode = manual;
-        if (manual)
+        _viz.ManualMode = manual && !_simulationOnly && !_simRunning;
+        if (_simRunning && _simEngine != null)
         {
+            AdvanceSimulation(33);
+            _viz.Paused = false;
+            _viz.SimulationMode = true;
+            _viz.SimulationLabel = "SIMULASI TANPA LAMPU • " + SimulationModeName();
+            _viz.SimulatedBrightness = _simEngine.Duty / (float)LedController.DutyMax;
+            _viz.Level = Volatile.Read(ref _uiLevel);
+            _viz.Flash = Environment.TickCount64 < Interlocked.Read(ref _uiBeatFlashUntil);
+        }
+        else if (_simulationOnly)
+        {
+            _viz.Paused = true;
+            _viz.SimulationMode = true;
+            _viz.SimulationLabel = "SIMULASI TANPA LAMPU • " + SimulationModeName();
+            _viz.SimulatedBrightness = 0f;
+            _viz.Level = 0f;
+            _viz.Flash = false;
+        }
+        else if (manual)
+        {
+            _viz.Paused = false;
+            _viz.SimulationMode = false;
             _viz.Level = _manualDuty / (float)LedController.DutyMax;
             _viz.Flash = false;
         }
         else if (_running)
         {
+            _viz.Paused = false;
+            _viz.SimulationMode = false;
             _viz.Level = Volatile.Read(ref _uiLevel);
             _viz.Flash = Environment.TickCount64 < Interlocked.Read(ref _uiBeatFlashUntil);
         }
         else
         {
+            _viz.Paused = false;
+            _viz.SimulationMode = false;
             _viz.Level = 0f;
             _viz.Flash = false;
         }
@@ -2624,6 +2949,8 @@ public sealed class MainForm : Form
         _saveTimer?.Stop();
         SaveSettingsNow();
         _running = false;
+        _simRunning = false;
+        _simEngine?.Reset();
         _uiTimer?.Stop();
         try { _updateTimer?.Stop(); _updateTimer?.Dispose(); } catch { }
         try { _updateCts?.Cancel(); } catch { }
@@ -2639,7 +2966,10 @@ public sealed class MainForm : Form
             _sessionNotifyRegistered = false;
         }
         CleanupAudio();
-        try { _led?.Dispose(); } catch { }
+        if (!_simulationOnly)
+        {
+            try { _led?.Dispose(); } catch { }
+        }
         if (_trayIcon != null)
         {
             try

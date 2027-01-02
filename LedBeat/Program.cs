@@ -92,8 +92,9 @@ internal static class Program
             }
         }
 
-        bool preview = args.Any(a => string.Equals(a, "--preview", StringComparison.OrdinalIgnoreCase));
-        if (args.Length > 0 && !preview)
+        bool simulation = args.Any(a => string.Equals(a, "--simulate", StringComparison.OrdinalIgnoreCase));
+        bool preview = !simulation && args.Any(a => string.Equals(a, "--preview", StringComparison.OrdinalIgnoreCase));
+        if (args.Length > 0 && !preview && !simulation)
         {
             if (cmd is "--selftest" or "--audio-test" or "--diag" or "--test-blink" or "--check-update" or "--help" or "-h" or "/?")
             {
@@ -109,7 +110,7 @@ internal static class Program
         }
 
         Mutex guiMutex = null;
-        if (!preview)
+        if (!preview && !simulation)
         {
             guiMutex = AcquireGuiMutex();
             if (guiMutex == null)
@@ -126,7 +127,7 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         try
         {
-            Application.Run(new MainForm(preview));
+            Application.Run(new MainForm(preview, simulation));
         }
         finally
         {
@@ -211,6 +212,7 @@ internal static class Program
                     Console.WriteLine("  LedBeat.exe --audio-test         Tes tangkap audio loopback low-latency 1,5 detik");
                     Console.WriteLine("  LedBeat.exe --check-update       Cek rilis terbaru di GitHub");
                     Console.WriteLine("  LedBeat.exe --preview            Buka UI tanpa akses EC (pratinjau tampilan)");
+                    Console.WriteLine("  LedBeat.exe --simulate           Buka mode Coba tanpa lampu (simulasi beat sintetis, tanpa EC/audio)");
                     return 0;
 
                 case "--diag":

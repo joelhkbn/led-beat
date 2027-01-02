@@ -10,6 +10,56 @@ public sealed class VizPanel : Control
     private bool _flash;
     private bool _manualMode;
     private float _flashEnergy;
+    private bool _simulationMode;
+    private float _simulatedBrightness;
+    private string _simulationLabel = "SIMULASI TANPA LAMPU";
+    private bool _paused;
+
+    public bool Paused
+    {
+        get => _paused;
+        set
+        {
+            if (_paused == value) return;
+            _paused = value;
+            if (!_paused && Visible && IsHandleCreated) Invalidate();
+        }
+    }
+
+    public bool SimulationMode
+    {
+        get => _simulationMode;
+        set
+        {
+            if (_simulationMode == value) return;
+            _simulationMode = value;
+            Invalidate();
+        }
+    }
+
+    public float SimulatedBrightness
+    {
+        get => _simulatedBrightness;
+        set
+        {
+            float v = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(_simulatedBrightness - v) < 0.001f) return;
+            _simulatedBrightness = v;
+            if (_simulationMode) Invalidate();
+        }
+    }
+
+    public string SimulationLabel
+    {
+        get => _simulationLabel;
+        set
+        {
+            value ??= "";
+            if (_simulationLabel == value) return;
+            _simulationLabel = value;
+            if (_simulationMode) Invalidate();
+        }
+    }
 
     public float Level
     {
@@ -50,6 +100,7 @@ public sealed class VizPanel : Control
         _anim = new System.Windows.Forms.Timer { Interval = 33 };
         _anim.Tick += (_, _) =>
         {
+            if (_paused) return;
             if (_flash) _flashEnergy = 1f;
             else if (_flashEnergy > 0f) _flashEnergy = Math.Max(0f, _flashEnergy - 0.085f);
             if (Visible && IsHandleCreated) Invalidate();
@@ -85,9 +136,13 @@ public sealed class VizPanel : Control
         float sc = Theme.ScaleOf(this);
         float w = Width;
         float h = Height;
-        float baseline = h * 0.68f;
-        float maxBarH = baseline - 8f * sc;
+        float simTop = _simulationMode ? 44f * sc : 0f;
+        float baseline = h * 0.68f + (_simulationMode ? 10f * sc : 0f);
+        float maxBarH = Math.Max(8f * sc, baseline - simTop - 8f * sc);
         float reflectMax = Math.Max(6f * sc, h - baseline - 4f * sc);
+
+        if (_simulationMode)
+            DrawSimulationPreview(g, sc, w);
 
         float gap = 4f * sc;
         int count = Math.Clamp((int)Math.Round((w + gap) / (9f * sc)), 12, 120);
@@ -153,6 +208,65 @@ public sealed class VizPanel : Control
             blend.Positions = new[] { 0f, 0.5f, 1f };
             line.InterpolationColors = blend;
             g.FillRectangle(line, 0, baseline, w, 1.6f * sc);
+        }
+    }
+
+    private void DrawSimulationPreview(Graphics g, float sc, float w)
+    {
+        float pad = 8f * sc;
+        float labelH = 20f * sc;
+        float labelY = 4f * sc;
+
+        string label = string.IsNullOrEmpty(_simulationLabel) ? "SIMULASI TANPA LAMPU" : _simulationLabel;
+        int pct = (int)Math.Round(_simulatedBrightness * 100f);
+        string valueText = $"Kecerahan {pct}%";
+
+        using var badgeFont = Theme.MakeSemibold(8.2f);
+        using var valueFont = Theme.MakeText(8.2f);
+        SizeF labelSize = g.MeasureString(label, badgeFont, 1000, StringFormat.GenericTypographic);
+        SizeF valueSize = g.MeasureString(valueText, valueFont, 1000, StringFormat.GenericTypographic);
+        float badgeW = Math.Min(w - pad * 2f, labelSize.Width + 22f * sc);
+        var badgeRect = new RectangleF(pad, labelY, badgeW, labelH);
+        using (var badgeBrush = new SolidBrush(Color.FromArgb(70, Theme.Gold)))
+            Theme.FillRound(g, badgeRect, 8f * sc, badgeBrush);
+        Theme.DrawRound(g, badgeRect, 8f * sc, Color.FromArgb(170, Theme.GoldLight), 1f * sc);
+        using (var dotBrush = new SolidBrush(Theme.GoldLight))
+            g.FillEllipse(dotBrush, badgeRect.X + 7f * sc, badgeRect.Y + labelH / 2f - 3f * sc, 6f * sc, 6f * sc);
+        using (var badgeText = new SolidBrush(Color.FromArgb(255, 255, 226, 166)))
+            g.DrawString(label, badgeFont, badgeText, badgeRect.X + 17f * sc, badgeRect.Y + (labelH - labelSize.Height) / 2f, StringFormat.GenericTypographic);
+        using (var valueBrush = new SolidBrush(Theme.GoldLight))
+            g.DrawString(valueText, valueFont, valueBrush, w - pad - valueSize.Width, labelY + (labelH - valueSize.Height) / 2f, StringFormat.GenericTypographic);
+
+        float stripY = labelY + labelH + 5f * sc;
+        float stripH = 14f * sc;
+        float stripW = Math.Max(10f, w - pad * 2f);
+        var stripRect = new RectangleF(pad, stripY, stripW, stripH);
+        using (var trackBrush = new SolidBrush(Color.FromArgb(200, 18, 19, 23)))
+            Theme.FillRound(g, stripRect, 4f * sc, trackBrush);
+        Theme.DrawRound(g, stripRect, 4f * sc, Color.FromArgb(130, Theme.FieldBorder), 1f * sc);
+
+        int keys = Math.Clamp((int)Math.Round(stripW / (18f * sc)), 8, 40);
+        float gap = 3f * sc;
+        float keyW = Math.Max(3f * sc, (stripW - gap * (keys + 1)) / keys);
+        float keyH = Math.Max(3f * sc, stripH - gap * 2f);
+        float keyY = stripY + gap;
+        int lit = (int)Math.Round(_simulatedBrightness * keys);
+        for (int i = 0; i < keys; i++)
+        {
+            float x = pad + gap + i * (keyW + gap);
+            var keyRect = new RectangleF(x, keyY, keyW, keyH);
+            bool on = i < lit && _simulatedBrightness > 0.005f;
+            if (on)
+            {
+                int alpha = (int)Math.Round(90 + 165 * _simulatedBrightness);
+                using var keyBrush = new SolidBrush(Color.FromArgb(Math.Clamp(alpha, 0, 255), Theme.GoldLight));
+                Theme.FillRound(g, keyRect, 2f * sc, keyBrush);
+            }
+            else
+            {
+                using var keyBrush = new SolidBrush(Color.FromArgb(200, 34, 35, 40));
+                Theme.FillRound(g, keyRect, 2f * sc, keyBrush);
+            }
         }
     }
 }

@@ -9,7 +9,24 @@ namespace LedBeat.Ec;
 /// (no UAC needed). Direct PawnIO access is used only when SCM confirms the service
 /// is not installed; any service trust/verification failure fails closed without fallback.
 /// </summary>
-public sealed class EcClient : IDisposable
+public interface IEcClient : IDisposable
+{
+    bool IsServiceBacked { get; }
+    string Info { get; }
+    byte ChipId1 { get; }
+    byte ChipId2 { get; }
+    byte ChipRevision { get; }
+    bool Controlling { get; }
+    LedSnapshot ReadSnapshot();
+    void BeginControl();
+    void SetDutyPwm(byte duty);
+    void ForceDuty(byte duty);
+    void SetOff();
+    void EndControl();
+    void RunTestPattern(Action<string> log);
+}
+
+public sealed class EcClient : IEcClient
 {
     private readonly LedController _direct;
     private readonly PipeEcClient _pipe;
