@@ -233,15 +233,16 @@ public sealed class LedController : ILedController
                 reason = "board baseline tidak cocok dengan board saat ini";
             if (reason == null)
             {
-                var check = HardwareAllowlist.ValidateBoard(new BoardIdentity
-                {
-                    BoardManufacturer = HardwareAllowlist.SupportedBoardManufacturer,
-                    BoardProduct = baseline.BoardProduct
-                });
+                var check = HardwareAllowlist.ValidateBoard(board);
                 if (check != null) reason = check;
             }
             if (reason != null)
                 throw new EcException("Baseline EC tersimpan tidak cocok dengan hardware ini; pemulihan ditolak: " + reason + ".");
+
+            // Recovery writes the same registers as normal control, so the live state must be
+            // verified first. Otherwise Fn+F9 during a crash could be overwritten blindly.
+            EnsureKnownBacklightState(board, _io.ReadAbs(RegGpcra1), _io.ReadAbs(RegDcr1),
+                _io.ReadAbs(RegKblt), _io.ReadAbs(RegCtr0));
 
             bool okDcr = true, okMux = true;
             try { _io.WriteAbs(RegDcr1, baseline.Dcr1); } catch { okDcr = false; }
@@ -294,6 +295,33 @@ public sealed class LedController : ILedController
         _io.WriteAbs(addr, value);
     }
 
+    /// <summary>
+    /// The Axioo Hype 5 AMD X6 firmware keeps the backlight level in KBLT and disconnects the
+    /// PWM pin while off, so verify the live register pattern before touching the pin.
+    /// Observed on hardware (BIOS 8.12, EC IT5570 rev 0x02), all with CTR0=0xB8:
+    ///   off    KBLT=0x00 GPIO  DCR1 keeps the previous duty
+    ///   dim    KBLT=0x5C PWM   DCR1=0x5C
+    ///   bright KBLT=0xB8 PWM   DCR1=0xB8
+    ///   restored/bright+GPIO KBLT=0xB8 GPIO with the last duty left in DCR1
+    /// The GPCRA1 low bits carry unrelated configuration, so only the mode mask is compared.
+    /// </summary>
+    private void EnsureKnownBacklightState(BoardIdentity board, byte gpcra1, byte dcr1, byte kblt, byte ctr0)
+    {
+        if (!HardwareAllowlist.IsAxiooBoard(board)) return;
+        bool known = ctr0 == DutyMax && kblt switch
+        {
+            DutyOff => GpcraMode(gpcra1) == GpcraGpioMode,
+            DutyDim => GpcraMode(gpcra1) == GpcraPwmMode && dcr1 == DutyDim,
+            DutyMax => dcr1 == DutyMax &&
+                       (GpcraMode(gpcra1) == GpcraPwmMode || GpcraMode(gpcra1) == GpcraGpioMode),
+            _ => false
+        };
+        if (!known)
+            throw new EcException("Pola EC Axioo tidak sesuai. Atur lampu dengan Fn+F9 (mati/redup/terang) lalu coba lagi.");
+    }
+
+    private static byte GpcraMode(byte gpcra1) => (byte)(gpcra1 & GpcraModeMask);
+
     /// <summary>Take control of the PWM pin and start from the current brightness.</summary>
     public void BeginControl()
     {
@@ -305,6 +333,7 @@ public sealed class LedController : ILedController
             byte origGpcra = _io.ReadAbs(RegGpcra1);
             byte origDcr = _io.ReadAbs(RegDcr1);
             byte origKblt = _io.ReadAbs(RegKblt);
+            EnsureKnownBacklightState(board, origGpcra, origDcr, origKblt, _io.ReadAbs(RegCtr0));
             var baseline = new EcBaseline
             {
                 BoardProduct = board.BoardProduct,
