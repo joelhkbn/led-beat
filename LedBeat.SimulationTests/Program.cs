@@ -227,6 +227,7 @@ internal static class Program
         public void SetOff() => Hit("SetOff");
         public void EndControl() => Hit("EndControl");
         public void RunTestPattern(Action<string> log) => Hit("RunTestPattern");
+        public void KeepAlive() => Hit("KeepAlive");
         public void Dispose() => Hit("Dispose");
     }
 

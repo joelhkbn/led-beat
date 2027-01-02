@@ -41,7 +41,7 @@ Catatan: SignPath memverifikasi bahwa binary dibangun dari repo publik ini lewat
      - `SIGNPATH_ORGANIZATION_ID`
      - `SIGNPATH_PROJECT_SLUG` (misal `led-beat`)
      - `SIGNPATH_SIGNING_POLICY_SLUG` (misal `release-signing`)
-4. Jalankan workflow **Sign release** (Actions → Sign release → Run workflow) pada branch/tag rilis terbaru (`v1.5.3`). Workflow akan build dari source, upload artifact, meminta SignPath menandatangani, lalu memverifikasi `Get-AuthenticodeSignature` harus `Valid`.
+4. Jalankan workflow **Sign release** (Actions → Sign release → Run workflow) pada branch/tag rilis terbaru (`v1.5.4`). Workflow akan build dari source, upload artifact, meminta SignPath menandatangani, lalu memverifikasi `Get-AuthenticodeSignature` harus `Valid`.
 5. Unduh artifact **LedBeat-signed** (`LedBeat.exe` + `.sha256`), lalu ganti asset `LedBeat.exe` di release terbaru dan perbarui catatan rilis dengan SHA-256 baru serta status **Signed by SignPath Foundation**.
 
 Setelah rilis ditandatangani, Windows SmartScreen akan mengenali publisher tepercaya (SignPath Foundation) dan tidak lagi menampilkan "Unknown publisher".

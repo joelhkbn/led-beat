@@ -51,6 +51,9 @@ public sealed class MainForm : Form
     private float _uiLevel;
     private bool _appliedOn;
     private byte _appliedDuty = 255;
+    private long _lastDutySentMs;
+    private string _lastAudioEcError;
+    private string _lastShownAudioEcError;
     private byte _manualDuty;
 
     // controls
@@ -2655,6 +2658,9 @@ public sealed class MainForm : Form
             {
                 _appliedOn = false;
                 _appliedDuty = 255;
+                _lastDutySentMs = 0;
+                Volatile.Write(ref _lastAudioEcError, null);
+                _lastShownAudioEcError = null;
                 _beatStartMs = long.MinValue;
                 _lastAudioMs = 0;
                 _pulseEnv = 0;
@@ -2702,6 +2708,9 @@ public sealed class MainForm : Form
             }
             _appliedOn = false;
             _appliedDuty = 255;
+            _lastDutySentMs = 0;
+            Volatile.Write(ref _lastAudioEcError, null);
+            _lastShownAudioEcError = null;
         }
         CleanupAudio();
         UpdateUiState();
@@ -2776,9 +2785,9 @@ public sealed class MainForm : Form
                 ApplyDuty(BrightnessModel.PulseDuty(ref _pulseEnv, level, dt, maxDuty, LedController.DutyMax));
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // ignore transient EC errors on audio thread
+            Volatile.Write(ref _lastAudioEcError, ex.Message);
         }
     }
 
@@ -2789,10 +2798,22 @@ public sealed class MainForm : Form
         lock (_applyLock)
         {
             if (!_running) return;
-            if (_appliedOn && _appliedDuty == duty) return;
+            long now = Environment.TickCount64;
+            if (_appliedOn && _appliedDuty == duty)
+            {
+                if (now - _lastDutySentMs >= 10000)
+                {
+                    _lastDutySentMs = now;
+                    _led.KeepAlive();
+                }
+                Volatile.Write(ref _lastAudioEcError, null);
+                return;
+            }
             _led.SetDutyPwm((byte)duty);
             _appliedOn = true;
             _appliedDuty = (byte)duty;
+            _lastDutySentMs = now;
+            Volatile.Write(ref _lastAudioEcError, null);
         }
     }
 
@@ -2884,6 +2905,20 @@ public sealed class MainForm : Form
 
     private void UpdateVisualizer()
     {
+        string audioEcError = Volatile.Read(ref _lastAudioEcError);
+        if (audioEcError != null)
+        {
+            if (!string.Equals(audioEcError, _lastShownAudioEcError, StringComparison.Ordinal))
+            {
+                _lastShownAudioEcError = audioEcError;
+                ShowStatus("Kontrol EC gagal: " + audioEcError);
+            }
+        }
+        else if (_lastShownAudioEcError != null)
+        {
+            _lastShownAudioEcError = null;
+            if (_running) ShowStatus("Koneksi layanan EC pulih.");
+        }
         CheckIdleAutoOff();
         bool manual = _modeIndex == 2;
         _viz.ManualMode = manual && !_simulationOnly && !_simRunning;

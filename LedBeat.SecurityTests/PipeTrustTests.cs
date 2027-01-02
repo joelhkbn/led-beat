@@ -419,6 +419,63 @@ public static class PipeTrustTests
             }
         });
 
+        yield return ("pipe client keepalive keeps idle service connection and control alive", () =>
+        {
+            using var fx = new HostFixture(new EcServiceHostOptions { IdleTimeout = TimeSpan.FromMilliseconds(250) });
+            var verifier = new AllowAllTestVerifier();
+            using var client = PipeEcClient.ConnectToPipeForTests(fx.PipeName, 2500, verifier);
+            client.BeginControl();
+            for (int i = 0; i < 4; i++)
+            {
+                Thread.Sleep(120);
+                client.KeepAlive();
+            }
+            Check.True(fx.Controller.Controlling, "control remains owned with keepalive");
+            Check.Equal(1, fx.Controller.BeginCount, "no reconnect needed with keepalive");
+            Check.Equal(1, verifier.VerifyCalls, "no reconnect verification with keepalive");
+        });
+
+        yield return ("pipe client reconnects after service idle timeout and restores control", () =>
+        {
+            using var fx = new HostFixture(new EcServiceHostOptions { IdleTimeout = TimeSpan.FromMilliseconds(180) });
+            var source = new MutableEvidenceSource { Factory = () => TrustTestData.ValidEvidence() };
+            var verifier = new ServicePipeServerTrustVerifier(TrustTestData.Policy(), source);
+            using var client = PipeEcClient.ConnectToPipeForTests(fx.PipeName, 2500, verifier);
+            client.BeginControl();
+            Check.True(fx.Controller.Controlling, "controller owned before idle timeout");
+            Thread.Sleep(500);
+            Check.False(fx.Controller.Controlling, "service released ownership after idle timeout");
+            client.SetDutyPwm(42);
+            Check.True(fx.Controller.Controlling, "controller owned again after reconnect");
+            Check.True(fx.Controller.BeginCount >= 2, "BEGIN re-sent on reconnect");
+            Check.True(fx.Controller.Duties.Contains((byte)42), "duty applied after reconnect");
+            Check.True(client.Ping(), "connection healthy after reconnect");
+        });
+
+        yield return ("pipe client reconnects on broken-pipe evidence loss instead of trust fault", () =>
+        {
+            using var fx = new HostFixture();
+            var verifier = new SequenceVerifier(() => 1000);
+            int revalidateCalls = 0;
+            verifier.OnRevalidate = _ =>
+            {
+                revalidateCalls++;
+                if (revalidateCalls == 2)
+                    throw new PipeServerTrustException("pipe-pid-unavailable", "PID server tidak dapat diverifikasi dari pipa yang terhubung.");
+                return new TrustedPipeServer
+                {
+                    ProcessId = 4242, ProcessCreationTime = 111, ExecutablePath = TrustTestData.ExpectedExe,
+                    VerifiedAtMs = 1000, LeaseExpiresAtMs = 61000
+                };
+            };
+            using var client = PipeEcClient.ConnectToPipeForTests(fx.PipeName, 2500, verifier, () => 1000);
+            client.BeginControl();
+            Check.True(fx.Controller.Controlling, "controller owned after reconnect");
+            Check.Equal(2, fx.Controller.BeginCount, "BEGIN executed on old and fresh connection");
+            Check.True(verifier.VerifyCalls >= 2, "fresh verification performed on reconnect");
+            Check.True(client.Ping(), "client not trust-faulted after broken-pipe evidence loss");
+        });
+
         yield return ("pipe client does not send END on dispose after trust fault", () =>
         {
             using var server = new RawPipeServer(EchoResponder);

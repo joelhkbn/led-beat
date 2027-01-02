@@ -99,11 +99,24 @@ internal static class Program
             if (cmd is "--selftest" or "--audio-test" or "--diag" or "--test-blink" or "--check-update" or "--help" or "-h" or "/?")
             {
                 AttachConsole(-1);
-                if (cmd is "--diag" or "--test-blink" && !IsAdmin() && !ServiceInstaller.IsServiceAvailable(400))
+                if (cmd is "--diag" or "--test-blink" && !IsAdmin())
                 {
-                    if (RelaunchElevated(args)) return 0;
-                    Console.WriteLine("Butuh layanan LED Beat (--install-service) atau hak Administrator.");
-                    return 5;
+                    bool available;
+                    try
+                    {
+                        available = ServiceInstaller.IsServiceAvailable(400);
+                    }
+                    catch (PipeServerTrustException ex)
+                    {
+                        Console.WriteLine("Layanan EC tidak dapat diverifikasi: " + ex.Message);
+                        return 1;
+                    }
+                    if (!available)
+                    {
+                        if (RelaunchElevated(args)) return 0;
+                        Console.WriteLine("Butuh layanan LED Beat (--install-service) atau hak Administrator.");
+                        return 5;
+                    }
                 }
                 return RunCli(args);
             }

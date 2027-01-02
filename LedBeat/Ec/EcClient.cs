@@ -24,6 +24,7 @@ public interface IEcClient : IDisposable
     void SetOff();
     void EndControl();
     void RunTestPattern(Action<string> log);
+    void KeepAlive();
 }
 
 public sealed class EcClient : IEcClient
@@ -204,15 +205,27 @@ public sealed class EcClient : IEcClient
 
     public void EndControl()
     {
-        if (_direct != null) _direct.EndControl();
-        else _pipe.EndControl();
-        Controlling = false;
+        try
+        {
+            if (_direct != null) _direct.EndControl();
+            else _pipe.EndControl();
+        }
+        finally
+        {
+            Controlling = false;
+        }
     }
 
     public void RunTestPattern(Action<string> log)
     {
         if (_direct != null) _direct.RunTestPattern(log);
         else _pipe.RunTestPattern(log);
+    }
+
+    public void KeepAlive()
+    {
+        if (_disposed) return;
+        if (_pipe != null) _pipe.KeepAlive();
     }
 
     public void Dispose()
@@ -247,27 +260,40 @@ internal readonly struct ServiceInfo
 
 internal sealed class PipeEcClient : IDisposable
 {
-    private readonly NamedPipeClientStream _pipe;
-    private readonly StreamReader _reader;
-    private readonly StreamWriter _writer;
+    private const int ReconnectThrottleMs = 300;
+    private const int MaxReconnectConnectTimeoutMs = 300;
+    private NamedPipeClientStream _pipe;
+    private StreamReader _reader;
+    private StreamWriter _writer;
     private readonly object _sync = new();
+    private readonly string _pipeName;
+    private readonly int _connectTimeoutMs;
     private readonly IPipeServerTrustVerifier _trustVerifier;
     private readonly Func<long> _clockMs;
     private TrustedPipeServer _trustedServer;
+    private long _nextReconnectAtMs;
     private bool _trustFaulted;
     private bool _disposed;
     private bool _controlling;
 
-    private PipeEcClient(NamedPipeClientStream pipe, IPipeServerTrustVerifier trustVerifier,
-        TrustedPipeServer trustedServer, Func<long> clockMs)
+    private PipeEcClient(string pipeName, int connectTimeoutMs, NamedPipeClientStream pipe,
+        IPipeServerTrustVerifier trustVerifier, TrustedPipeServer trustedServer, Func<long> clockMs)
     {
+        _pipeName = pipeName;
+        _connectTimeoutMs = connectTimeoutMs;
         _pipe = pipe;
         _trustVerifier = trustVerifier;
         _trustedServer = trustedServer;
         _clockMs = clockMs ?? (() => Environment.TickCount64);
-        _reader = new StreamReader(pipe, new UTF8Encoding(false), false, 1024, true);
-        _writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true, NewLine = "\n" };
+        _reader = CreateReader(pipe);
+        _writer = CreateWriter(pipe);
     }
+
+    private static StreamReader CreateReader(NamedPipeClientStream pipe)
+        => new StreamReader(pipe, new UTF8Encoding(false), false, 1024, true);
+
+    private static StreamWriter CreateWriter(NamedPipeClientStream pipe)
+        => new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true, NewLine = "\n" };
 
     public static PipeEcClient Connect(int timeoutMs)
     {
@@ -287,11 +313,29 @@ internal sealed class PipeEcClient : IDisposable
         IPipeServerTrustVerifier verifier, Func<long> clockMs)
     {
         if (verifier == null) throw new ArgumentNullException(nameof(verifier));
+        if (string.IsNullOrWhiteSpace(pipeName)) throw new ArgumentException("Nama pipa layanan EC tidak valid.", nameof(pipeName));
+        var pipe = ConnectRaw(pipeName, timeoutMs);
+        if (pipe == null) return null;
+        try
+        {
+            TrustedPipeServer trusted = VerifyNewConnection(pipe, verifier);
+            return new PipeEcClient(pipeName, timeoutMs, pipe, verifier, trusted, clockMs);
+        }
+        catch
+        {
+            try { pipe.Dispose(); } catch { }
+            throw;
+        }
+    }
+
+    private static NamedPipeClientStream ConnectRaw(string pipeName, int timeoutMs)
+    {
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
             PipeOptions.None, TokenImpersonationLevel.Identification);
         try
         {
             pipe.Connect(timeoutMs);
+            return pipe;
         }
         catch (TimeoutException)
         {
@@ -315,33 +359,28 @@ internal sealed class PipeEcClient : IDisposable
             throw new PipeServerTrustException("pipe-connect-failed",
                 "Koneksi ke pipa layanan EC gagal diverifikasi.", ex);
         }
+    }
 
+    private static TrustedPipeServer VerifyNewConnection(NamedPipeClientStream pipe, IPipeServerTrustVerifier verifier)
+    {
+        TrustedPipeServer trusted;
         try
         {
-            TrustedPipeServer trusted;
-            try
-            {
-                trusted = verifier.VerifyConnected(pipe.SafePipeHandle);
-            }
-            catch (PipeServerTrustException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                throw new PipeServerTrustException("trust-verification-failed",
-                    "Identitas layanan EC tidak dapat diverifikasi.", ex);
-            }
-            if (trusted == null || trusted.ProcessId <= 0 || trusted.ProcessCreationTime <= 0)
-                throw new PipeServerTrustException("trust-missing",
-                    "Identitas layanan EC tidak dapat diverifikasi.");
-            return new PipeEcClient(pipe, verifier, trusted, clockMs);
+            trusted = verifier.VerifyConnected(pipe.SafePipeHandle);
         }
-        catch
+        catch (PipeServerTrustException)
         {
-            try { pipe.Dispose(); } catch { }
             throw;
         }
+        catch (Exception ex)
+        {
+            throw new PipeServerTrustException("trust-verification-failed",
+                "Identitas layanan EC tidak dapat diverifikasi.", ex);
+        }
+        if (trusted == null || trusted.ProcessId <= 0 || trusted.ProcessCreationTime <= 0)
+            throw new PipeServerTrustException("trust-missing",
+                "Identitas layanan EC tidak dapat diverifikasi.");
+        return trusted;
     }
 
     public bool Ping()
@@ -354,6 +393,13 @@ internal sealed class PipeEcClient : IDisposable
         {
             return false;
         }
+    }
+
+    public void KeepAlive()
+    {
+        string response = Send("PING");
+        if (response != "PONG")
+            throw new EcException("Respons keepalive layanan EC tidak valid: " + response);
     }
 
     public ServiceInfo QueryInfo()
@@ -452,36 +498,56 @@ internal sealed class PipeEcClient : IDisposable
         lock (_sync)
         {
             ThrowIfDisposed();
+            EnsureConnected();
             bool autoBegan = !_controlling;
             if (autoBegan) BeginControl();
             try
             {
-                try
+                for (int attempt = 0; ; attempt++)
                 {
-                    EnsureTrusted();
-                    _writer.WriteLine("TEST");
-                    _writer.Flush();
-                    while (true)
+                    try
                     {
                         EnsureTrusted();
-                        string line = _reader.ReadLine();
-                        if (line == null) throw new EcException("Layanan EC terputus saat tes lampu.");
-                        if (line == "DONE")
+                        _writer.WriteLine("TEST");
+                        _writer.Flush();
+                        while (true)
                         {
                             EnsureTrusted();
-                            return;
+                            string line = _reader.ReadLine();
+                            if (line == null) throw new IOException("Layanan EC memutus koneksi saat tes lampu.");
+                            if (line == "DONE")
+                            {
+                                EnsureTrusted();
+                                return;
+                            }
+                            if (line.StartsWith("LOG|")) log?.Invoke(line.Substring(4));
+                            else if (line.StartsWith("ERR|")) throw new EcException(line.Substring(4));
                         }
-                        if (line.StartsWith("LOG|")) log?.Invoke(line.Substring(4));
-                        else if (line.StartsWith("ERR|")) throw new EcException(line.Substring(4));
                     }
-                }
-                catch (PipeServerTrustException)
-                {
-                    throw;
-                }
-                catch (IOException ex)
-                {
-                    throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
+                    catch (PipeServerTrustException)
+                    {
+                        throw;
+                    }
+                    catch (IOException) when (attempt == 0)
+                    {
+                        DisconnectPipe();
+                        Reconnect();
+                    }
+                    catch (ObjectDisposedException) when (attempt == 0)
+                    {
+                        DisconnectPipe();
+                        Reconnect();
+                    }
+                    catch (IOException ex)
+                    {
+                        DisconnectPipe();
+                        throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        DisconnectPipe();
+                        throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
+                    }
                 }
             }
             finally
@@ -499,24 +565,162 @@ internal sealed class PipeEcClient : IDisposable
         lock (_sync)
         {
             ThrowIfDisposed();
-            EnsureTrusted();
+            if (_trustFaulted)
+                throw new PipeServerTrustException("trust-faulted", "Identitas layanan EC tidak lagi tepercaya; koneksi ditolak.");
+            if (_pipe == null)
+                Reconnect();
             try
             {
-                _writer.WriteLine(command);
-                _writer.Flush();
-                string line = _reader.ReadLine();
-                if (line == null) throw new EcException("Layanan EC terputus.");
-                EnsureTrusted();
-                return line;
+                return SendOnce(command);
             }
             catch (PipeServerTrustException)
             {
                 throw;
             }
-            catch (IOException ex)
+            catch (IOException)
             {
-                throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
+                return ReconnectAndRetry(command);
             }
+            catch (ObjectDisposedException)
+            {
+                return ReconnectAndRetry(command);
+            }
+        }
+    }
+
+    private string ReconnectAndRetry(string command)
+    {
+        DisconnectPipe();
+        Reconnect();
+        try
+        {
+            return SendOnce(command);
+        }
+        catch (PipeServerTrustException)
+        {
+            throw;
+        }
+        catch (IOException ex)
+        {
+            DisconnectPipe();
+            throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
+        }
+        catch (ObjectDisposedException ex)
+        {
+            DisconnectPipe();
+            throw new EcException("Koneksi layanan EC terputus: " + ex.Message);
+        }
+    }
+
+    private string SendOnce(string command)
+    {
+        EnsureTrusted();
+        _writer.WriteLine(command);
+        _writer.Flush();
+        string line = _reader.ReadLine();
+        if (line == null) throw new IOException("Layanan EC memutus koneksi.");
+        if (IsConnectionClosedResponse(line)) throw new IOException(line);
+        EnsureTrusted();
+        return line;
+    }
+
+    private static bool IsConnectionClosedResponse(string line)
+    {
+        if (string.IsNullOrEmpty(line) || !line.StartsWith("ERR|", StringComparison.Ordinal)) return false;
+        string message = line.Substring(4);
+        return message.Contains("Waktu tunggu perintah habis", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("Koneksi terputus di tengah perintah", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void EnsureConnected()
+    {
+        if (_disposed) throw new EcException("Koneksi layanan EC sudah ditutup.");
+        if (_trustFaulted)
+            throw new PipeServerTrustException("trust-faulted", "Identitas layanan EC tidak lagi tepercaya; koneksi ditolak.");
+        if (_pipe == null)
+            Reconnect();
+    }
+
+    private void Reconnect()
+    {
+        if (_disposed) throw new EcException("Koneksi layanan EC sudah ditutup.");
+        if (_trustFaulted)
+            throw new PipeServerTrustException("trust-faulted", "Identitas layanan EC tidak lagi tepercaya; koneksi ditolak.");
+        long now = Environment.TickCount64;
+        if (now < _nextReconnectAtMs)
+            throw new EcException("Koneksi layanan EC terputus; menunggu sambungan ulang.");
+        NamedPipeClientStream pipe = null;
+        try
+        {
+            int timeout = Math.Clamp(_connectTimeoutMs, 50, MaxReconnectConnectTimeoutMs);
+            pipe = ConnectRaw(_pipeName, timeout);
+            if (pipe == null)
+            {
+                _nextReconnectAtMs = now + ReconnectThrottleMs;
+                throw new EcException("Layanan EC tidak tersedia saat menyambung ulang.");
+            }
+            TrustedPipeServer trusted;
+            try
+            {
+                trusted = VerifyNewConnection(pipe, _trustVerifier);
+            }
+            catch (PipeServerTrustException)
+            {
+                try { pipe.Dispose(); } catch { }
+                pipe = null;
+                MarkTrustFaulted();
+                throw;
+            }
+            _pipe = pipe;
+            _reader = CreateReader(pipe);
+            _writer = CreateWriter(pipe);
+            _trustedServer = trusted;
+            pipe = null;
+            _nextReconnectAtMs = 0;
+            if (_controlling)
+            {
+                try
+                {
+                    string begin = SendOnce("BEGIN");
+                    if (begin != "OK")
+                    {
+                        DisconnectPipe();
+                        _nextReconnectAtMs = Environment.TickCount64 + ReconnectThrottleMs;
+                        throw new EcException(begin.StartsWith("ERR|", StringComparison.Ordinal)
+                            ? begin.Substring(4) : "Respons BEGIN layanan EC tidak valid.");
+                    }
+                }
+                catch (IOException)
+                {
+                    DisconnectPipe();
+                    _nextReconnectAtMs = Environment.TickCount64 + ReconnectThrottleMs;
+                    throw new EcException("Koneksi layanan EC terputus saat memulihkan kontrol.");
+                }
+                catch (ObjectDisposedException)
+                {
+                    DisconnectPipe();
+                    _nextReconnectAtMs = Environment.TickCount64 + ReconnectThrottleMs;
+                    throw new EcException("Koneksi layanan EC terputus saat memulihkan kontrol.");
+                }
+            }
+        }
+        catch (PipeServerTrustException)
+        {
+            MarkTrustFaulted();
+            throw;
+        }
+        catch (EcException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _nextReconnectAtMs = Environment.TickCount64 + ReconnectThrottleMs;
+            throw new EcException("Gagal menyambung ulang ke layanan EC: " + ex.Message);
+        }
+        finally
+        {
+            try { pipe?.Dispose(); } catch { }
         }
     }
 
@@ -525,6 +729,8 @@ internal sealed class PipeEcClient : IDisposable
         if (_disposed) throw new EcException("Koneksi layanan EC sudah ditutup.");
         if (_trustFaulted)
             throw new PipeServerTrustException("trust-faulted", "Identitas layanan EC tidak lagi tepercaya; koneksi ditolak.");
+        if (_pipe == null)
+            throw new IOException("Koneksi layanan EC terputus.");
         if (_trustedServer == null)
         {
             MarkTrustFaulted();
@@ -552,8 +758,13 @@ internal sealed class PipeEcClient : IDisposable
             }
             _trustedServer = next;
         }
-        catch (PipeServerTrustException)
+        catch (PipeServerTrustException ex)
         {
+            if (ex.ReasonCode == "pipe-pid-unavailable" || ex.ReasonCode == "pipe-handle-invalid")
+            {
+                DisconnectPipe();
+                throw new IOException("Koneksi layanan EC terputus.", ex);
+            }
             MarkTrustFaulted();
             throw;
         }
@@ -568,7 +779,18 @@ internal sealed class PipeEcClient : IDisposable
     private void MarkTrustFaulted()
     {
         _trustFaulted = true;
-        try { _pipe.Dispose(); } catch { }
+        DisconnectPipe();
+    }
+
+    private void DisconnectPipe()
+    {
+        try { _writer?.Dispose(); } catch { }
+        try { _reader?.Dispose(); } catch { }
+        try { _pipe?.Dispose(); } catch { }
+        _writer = null;
+        _reader = null;
+        _pipe = null;
+        _trustedServer = null;
     }
 
     private static void ExpectOk(string response)
@@ -588,15 +810,13 @@ internal sealed class PipeEcClient : IDisposable
         lock (_sync)
         {
             if (_disposed) return;
-            if (_controlling && !_trustFaulted)
+            if (_controlling && !_trustFaulted && _pipe != null)
             {
-                try { ExpectOk(Send("END")); } catch { }
+                try { ExpectOk(SendOnce("END")); } catch { }
                 _controlling = false;
             }
             _disposed = true;
-            try { _writer.Dispose(); } catch { }
-            try { _reader.Dispose(); } catch { }
-            try { _pipe.Dispose(); } catch { }
+            DisconnectPipe();
         }
     }
 }
